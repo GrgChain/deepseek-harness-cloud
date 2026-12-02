@@ -54,7 +54,8 @@ func Run(role string) error {
 		return errors.New("database pool initialization failed")
 	}
 	defer pool.Close()
-	options := &redis.Options{Addr: c.RedisAddress, Username: c.RedisUsername, Password: c.RedisPassword, MaxRetries: -1, DialTimeout: 200 * time.Millisecond, ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond, ContextTimeoutEnabled: true, PoolSize: 4}
+	// Allow a transient Redis error one retry within the caller's deadline.
+	options := &redis.Options{Addr: c.RedisAddress, Username: c.RedisUsername, Password: c.RedisPassword, MaxRetries: 1, DialTimeout: 200 * time.Millisecond, ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond, ContextTimeoutEnabled: true, PoolSize: 4}
 	if c.RedisTLS {
 		options.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
@@ -226,8 +227,13 @@ func Run(role string) error {
 	if gateway != nil {
 		server.WriteTimeout = 0
 	}
+	listener, err := net.Listen("tcp", c.HTTPAddress)
+	if err != nil {
+		return errors.New("process listener unavailable")
+	}
+	defer listener.Close()
 	errCh := make(chan error, 1)
-	go func() { errCh <- server.ListenAndServe() }()
+	go func() { errCh <- server.Serve(listener) }()
 	var workerCh chan error
 	if execution != nil {
 		workerCh = make(chan error, 1)

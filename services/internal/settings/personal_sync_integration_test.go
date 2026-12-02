@@ -258,8 +258,8 @@ func exercisePersonalSync(t *testing.T, ctx context.Context, admin, api *pgxpool
 	if ran, err = NewAutoValidator(service).RunOnce(ctx); ran || err != nil || paid != 2 {
 		t.Fatal("restart repeated unused personal model validation", ran, err, paid)
 	}
-	// A successful, enabled model must renew without being a default or having
-	// an instance reference. Reloading its account must not strand expired evidence.
+	// Automatic validation is one-shot for a synced personal model. Expired
+	// evidence requires an explicit validation request.
 	if _, err = admin.Exec(ctx, `UPDATE model_validations SET checked_at=clock_timestamp()-interval '6 minutes',expires_at=clock_timestamp()-interval '1 minute',attempted_at=clock_timestamp()-interval '6 minutes' WHERE config_id=$1 AND config_version=1`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -267,15 +267,18 @@ func exercisePersonalSync(t *testing.T, ctx context.Context, admin, api *pgxpool
 	if err != nil || item.Validation.Status != "UNKNOWN" {
 		t.Fatal("expired evidence was trusted", err, item.Validation.Status)
 	}
-	if ran, err = NewAutoValidator(service).RunOnce(ctx); !ran || err != nil || paid != 4 {
-		t.Fatal("unused successful model was not renewed", ran, err, paid)
+	if ran, err = NewAutoValidator(service).RunOnce(ctx); ran || err != nil || paid != 2 {
+		t.Fatal("automatic validation renewed a personal model", ran, err, paid)
+	}
+	if _, err = apiService.ValidatePersonalModel(ctx, owner, id, 1, ""); err != nil {
+		t.Fatal("manual validation did not refresh expired evidence", err)
 	}
 	item, err = apiService.GetPersonalModel(ctx, owner, id)
-	if err != nil || item.Validation.Status != "HEALTHY" {
-		t.Fatal("renewal was not visible after account reload", err, item.Validation.Status)
+	if err != nil || item.Validation.Status != "HEALTHY" || paid != 4 {
+		t.Fatal("manual validation was not visible after account reload", err, item.Validation.Status, paid)
 	}
 	if ran, err = NewAutoValidator(service).RunOnce(ctx); ran || err != nil || paid != 4 {
-		t.Fatal("renewed evidence was probed twice", ran, err, paid)
+		t.Fatal("automatic validation repeated a manually refreshed model", ran, err, paid)
 	}
 	if _, err = apiService.SetPersonalDefault(ctx, owner, id, 1, 0, ""); err != nil {
 		t.Fatal("validated personal default rejected", err)
