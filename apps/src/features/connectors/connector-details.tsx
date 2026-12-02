@@ -1,3 +1,4 @@
+import { randomUUID } from '../../shared/utils/random-uuid';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -421,7 +422,7 @@ function ToolCall({
   const [riskConfirmed, setRiskConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [key] = useState(() => crypto.randomUUID());
+  const [key] = useState(() => randomUUID());
   const [uncertain, setUncertain] = useState(false);
   const risky = isRisky(tool);
   const values = mode === 'form' ? (JSON.parse(text) as Record<string, unknown>) : {};

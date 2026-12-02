@@ -74,6 +74,7 @@ func (h *LocalHost) runtimeConfiguration(p ExecutionPlan) (runtimeConfiguration,
 		return runtimeConfiguration{}, ErrHostIdentity
 	}
 	gateway, _ := h.modelPolicy.Gateway(p.Endpoint)
+	result.Endpoint = gateway.ServiceURL()
 	result.SchemaVersion = 2
 	result.Provider = "platform-models"
 	result.Protocol = "anthropic-messages"

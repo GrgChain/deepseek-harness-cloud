@@ -29,6 +29,8 @@ type GatewayModel struct {
 	ToolUse         bool     `json:"tool_use"`
 }
 type Gateway struct {
+	// LocalHTTP selects the private bridge transport while preserving stored model bindings.
+	LocalHTTP              bool           `json:"local_http,omitempty"`
 	Endpoint               string         `json:"endpoint"`
 	Revision               string         `json:"revision"`
 	Addresses              []string       `json:"addresses"`
@@ -81,6 +83,13 @@ func (p *Policy) validateGateways() error {
 		gateway := &p.Gateways[i]
 		if !gatewayOrigin(gateway.Endpoint) || endpoints[gateway.Endpoint] || !modelPattern.MatchString(gateway.Revision) || len(gateway.Addresses) == 0 || len(gateway.Addresses) > 16 || len(gateway.Models) > 100 || !gateway.ProbeRetriesDisabled || !gateway.ProbeFallbacksDisabled {
 			return errGatewayPolicy
+		}
+		if gateway.LocalHTTP {
+			origin, _ := url.Parse(gateway.Endpoint)
+			ip, err := netip.ParseAddr(origin.Hostname())
+			if err != nil || !ip.Is4() || !ip.IsPrivate() || origin.Port() == "" || len(gateway.Addresses) != 1 || gateway.Addresses[0] != ip.String()+"/32" {
+				return errGatewayPolicy
+			}
 		}
 		endpoints[gateway.Endpoint] = true
 		totalAddresses := 0
@@ -176,8 +185,15 @@ func (g Gateway) AllowsAddress(ip netip.Addr) bool {
 	}
 	return false
 }
+func (g Gateway) ServiceURL() string {
+	if g.LocalHTTP {
+		return "http://" + strings.TrimPrefix(g.Endpoint, "https://")
+	}
+	return g.Endpoint
+}
+
 func (g Gateway) HTTPClient() *http.Client {
-	origin, _ := url.Parse(g.Endpoint)
+	origin, _ := url.Parse(g.ServiceURL())
 	port := origin.Port()
 	if port == "" {
 		port = "443"

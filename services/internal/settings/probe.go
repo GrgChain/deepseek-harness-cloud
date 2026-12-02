@@ -23,6 +23,7 @@ func (p *MessagesProbe) Check(ctx context.Context, m Model, key string) (string,
 				return "MODEL_NOT_APPROVED", false
 			}
 			client = gateway.HTTPClient()
+			m.Endpoint = gateway.ServiceURL()
 		}
 		reason, _ := gatewayProbe(ctx, client, m, key, func() error { return nil })
 		return reason, false

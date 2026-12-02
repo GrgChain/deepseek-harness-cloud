@@ -32,7 +32,7 @@ func (s *AuthorizationServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			protocolFailure(w, 405, "invalid_request")
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": s.options.Issuer, "authorization_endpoint": s.options.Issuer + "/authorize", "token_endpoint": s.options.Issuer + "/token", "userinfo_endpoint": s.options.Issuer + "/userinfo", "jwks_uri": s.options.Issuer + "/jwks",
+		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": s.options.BrowserOrigin() + "/oidc", "authorization_endpoint": s.options.BrowserOrigin() + "/oidc/authorize", "token_endpoint": s.options.BrowserOrigin() + "/oidc/token", "userinfo_endpoint": s.options.BrowserOrigin() + "/oidc/userinfo", "jwks_uri": s.options.BrowserOrigin() + "/oidc/jwks",
 			"response_types_supported": []string{"code"}, "response_modes_supported": []string{"query"}, "grant_types_supported": []string{"authorization_code"}, "subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"RS256"}, "token_endpoint_auth_methods_supported": []string{"client_secret_basic"}, "code_challenge_methods_supported": []string{"S256"}, "scopes_supported": []string{"openid", "profile", "email"}, "claims_supported": []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "name", "email", "email_verified", "at_hash"}})
 	case "/oidc/jwks":
 		if r.Method != http.MethodGet {
@@ -68,13 +68,13 @@ func (s *AuthorizationServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if browserNavigation(r) {
-			path, active, err := s.browserLogin(ctx, a.State, cookieValue(r, LoginCookie))
+			path, active, err := s.browserLogin(ctx, a.State, s.cookieValue(r, LoginCookie))
 			if err != nil {
 				protocolFailure(w, 503, "temporarily_unavailable")
 				return
 			}
 			if !active {
-				restartBrowserLogin(w, r, path)
+				s.restartBrowserLogin(w, r, path)
 				return
 			}
 		}
@@ -85,10 +85,10 @@ func (s *AuthorizationServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			protocolFailure(w, 503, "temporarily_unavailable")
 			return
 		}
-		setCookie(w, ProviderCookie, browser, 300)
+		s.setCookie(w, ProviderCookie, browser, 300)
 		s.loginPage(w, 200, id, csrf, "", "")
 	case "/oidc/login":
-		if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Origin") != s.options.PublicURL || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Origin") != s.options.BrowserOrigin() || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 			protocolFailure(w, 403, "invalid_request")
 			return
 		}
@@ -106,28 +106,32 @@ func (s *AuthorizationServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		if !s.allow(w, r, "login", 120) {
 			return
 		}
-		if err := s.limit(ctx, "identity:account:"+rateKey(strings.ToLower(strings.TrimSpace(r.PostForm.Get("login")))), 15); err != nil {
+		login := strings.ToLower(strings.TrimSpace(r.PostForm.Get("login")))
+		if s.options.Environment == "local" && login == "admin" {
+			login = "admin@harness.local"
+		}
+		if err := s.limit(ctx, "identity:account:"+rateKey(login), 15); err != nil {
 			rateFailure(w, err)
 			return
 		}
 		id, csrf := r.PostForm.Get("request"), r.PostForm.Get("csrf")
 		if browserNavigation(r) {
-			state, err := s.browserFormState(ctx, id, cookieValue(r, ProviderCookie), csrf)
+			state, err := s.browserFormState(ctx, id, s.cookieValue(r, ProviderCookie), csrf)
 			if err != nil {
 				protocolFailure(w, 503, "temporarily_unavailable")
 				return
 			}
-			path, active, err := s.browserLogin(ctx, state, cookieValue(r, LoginCookie))
+			path, active, err := s.browserLogin(ctx, state, s.cookieValue(r, LoginCookie))
 			if err != nil {
 				protocolFailure(w, 503, "temporarily_unavailable")
 				return
 			}
 			if !active {
-				restartBrowserLogin(w, r, path)
+				s.restartBrowserLogin(w, r, path)
 				return
 			}
 		}
-		target, err := s.passwordLogin(ctx, id, cookieValue(r, ProviderCookie), csrf, r.PostForm.Get("login"), r.PostForm.Get("password"))
+		target, err := s.passwordLogin(ctx, id, s.cookieValue(r, ProviderCookie), csrf, login, r.PostForm.Get("password"))
 		if err != nil {
 			if !errors.Is(err, ErrUnauthenticated) {
 				protocolFailure(w, 503, "temporarily_unavailable")
@@ -136,7 +140,7 @@ func (s *AuthorizationServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			s.loginPage(w, 401, id, csrf, "邮箱或密码不正确，或账户暂不可用，请检查后重试。", r.PostForm.Get("login"))
 			return
 		}
-		setCookie(w, ProviderCookie, "", -1)
+		s.setCookie(w, ProviderCookie, "", -1)
 		w.Header().Del("Content-Type")
 		http.Redirect(w, r, target, http.StatusSeeOther)
 	case "/oidc/token":

@@ -1,3 +1,4 @@
+import { randomUUID } from '../shared/utils/random-uuid';
 import type { WorkspaceExtensionsInput } from './workspace-extensions';
 import type { CurrentUser } from './identity';
 import { APIError } from './error';
@@ -168,7 +169,7 @@ export class CommandsClient {
               schema_version: 1,
               action,
               target,
-              key: crypto.randomUUID(),
+              key: randomUUID(),
               created_at: Date.now(),
               state: 'pending',
               ...(body === undefined ? {} : { body }),

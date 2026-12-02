@@ -43,9 +43,11 @@ class NetworkContractTest(unittest.TestCase):
             "-j",
             "ACCEPT",
         ]
-        web = ["-p", "tcp", "-m", "multiport", "--dports", "80,443", "-j", "RETURN"]
+        web = ["-p", "tcp", "-m", "tcp", "--dport", "80", "-j", "RETURN"]
+        tls = ["-p", "tcp", "-m", "tcp", "--dport", "443", "-j", "RETURN"]
         self.assertIn(approved, entries)
         self.assertIn(web, entries)
+        self.assertEqual(entries[-3:], [web, tls, ["-j", "DROP"]])
         dns = [
             ["-p", protocol, "-m", protocol, "--dport", "53", "-j", "RETURN"]
             for protocol in ["udp", "tcp"]

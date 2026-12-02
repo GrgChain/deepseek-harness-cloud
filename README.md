@@ -98,7 +98,7 @@ make portal
 
 | 角色   | 账号                   | 密码文件                      |
 | ------ | ---------------------- | ----------------------------- |
-| 管理员 | `admin@harness.local`  | `.local/auth/admin-password`  |
+| 管理员 | `admin` 或 `admin@harness.local` | `.local/auth/admin-password`  |
 | 成员   | `member@harness.local` | `.local/auth/member-password` |
 
 API 默认地址为 `http://127.0.0.1:18080`，提供 `/livez` 和 `/readyz` 健康检查。以上步骤启动控制台所需的基础服务；Worker、访问网关和模型网关需另行配置与启动。
@@ -114,10 +114,10 @@ API 默认地址为 `http://127.0.0.1:18080`，提供 `/livez` 和 `/readyz` 健
 按部署指南初始化工作空间访问配置后，将下面的示例 IP 替换为部署主机实际可监听的局域网 IP，在仓库根目录执行：
 
 ```bash
-HC_IP_ONLY=true HC_PUBLIC_IP=192.168.1.100 make ip-access-init
+HC_IP_SCHEME=http HC_IP_ONLY=true HC_PUBLIC_IP=192.168.1.100 make ip-access-init
 ```
 
-重启 API、控制台和访问网关后，通过 `https://192.168.1.100:42013` 访问控制台；工作空间使用同一入口下的 `/dsh/<实例UUID>/` 路径，静态资源和 WebSocket 也经此入口转发。此配置停用域名入口，浏览器无需配置域名解析。客户端需信任 `.local/auth/cert.pem` 开发 CA，并能连接该 HTTPS 端口；使用浏览器系统代理时将此 IP 设为直连。端口可通过 `HC_IP_PORTAL_PORT` 调整，OAuth 回调也需登记相应的 IP 入口地址，详见[部署运维](docs/deployment.md)。
+重启 API、控制台和访问网关后，通过 `http://192.168.1.100:42013/login` 登录。控制台、OIDC 和工作空间共用这个 IP 和端口，工作空间位于 `/dsh/<实例UUID>/`，实时连接使用 `ws://`。本地 HTTP 模式会在局域网内明文传输密码和会话 Cookie。可用 `HC_IP_PORTAL_PORT` 指定端口，或用 `HC_IP_SCHEME=https` 配置 TLS。第三方 OAuth 服务需要登记对应的回调地址。详见[部署运维](docs/deployment.md)。
 
 ### 常用命令
 

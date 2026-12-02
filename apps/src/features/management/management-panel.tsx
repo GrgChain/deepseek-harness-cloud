@@ -1,3 +1,4 @@
+import { randomUUID } from '../../shared/utils/random-uuid';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -177,7 +178,7 @@ export function UsersPanel({ user }: { user: CurrentUser }) {
         cause.status >= 400 &&
         cause.status < 500
       ) {
-        setRequestKey(crypto.randomUUID());
+        setRequestKey(randomUUID());
       }
     },
     onSettled: () => form.resetFields(['password']),
@@ -188,7 +189,7 @@ export function UsersPanel({ user }: { user: CurrentUser }) {
     setNotice(null);
     form.resetFields();
     setModalRoleSearch('');
-    setRequestKey(crypto.randomUUID());
+    setRequestKey(randomUUID());
     setDialog({ action, target });
     form.setFieldsValue(
       target

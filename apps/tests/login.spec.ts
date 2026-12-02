@@ -14,7 +14,7 @@ test.describe('real local OIDC', () => {
     await expect(page.getByRole('heading', { name: '登录账户', exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/oidc\/authorize\?/);
     expect((await page.request.get('/v1/me')).status()).toBe(401);
-    await page.getByLabel('邮箱', { exact: true }).fill('member@harness.local');
+    await page.getByLabel(/^(账号或邮箱|邮箱)$/).fill('member@harness.local');
     await page
       .getByLabel('密码', { exact: true })
       .fill(readFileSync('../.local/auth/member-password', 'utf8').trim());
@@ -33,13 +33,13 @@ test.describe('real local OIDC', () => {
     await page.goto('/auth/login?return_to=%2Fapp%2Fskills');
     await expect(page.getByRole('heading', { name: '登录账户', exact: true })).toBeVisible();
     const oldURL = page.url();
-    await context.clearCookies({ name: '__Host-hc_oidc' });
+    await context.clearCookies({ name: /^(?:__Host-|local_)hc_oidc$/ });
     await page.reload();
     await expect(page.getByRole('heading', { name: '登录账户', exact: true })).toBeVisible();
     expect(page.url()).not.toBe(oldURL);
     const refreshedURL = page.url();
-    await context.clearCookies({ name: '__Host-hc_oidc' });
-    await page.getByLabel('邮箱', { exact: true }).fill('member@harness.local');
+    await context.clearCookies({ name: /^(?:__Host-|local_)hc_oidc$/ });
+    await page.getByLabel(/^(账号或邮箱|邮箱)$/).fill('member@harness.local');
     await page
       .getByLabel('密码', { exact: true })
       .fill(readFileSync('../.local/auth/member-password', 'utf8').trim());
@@ -49,7 +49,7 @@ test.describe('real local OIDC', () => {
     expect(page.url()).not.toBe(refreshedURL);
     await expect(page.getByLabel('密码', { exact: true })).toHaveValue('');
     expect((await page.request.get('/v1/me')).status()).toBe(401);
-    await page.getByLabel('邮箱', { exact: true }).fill('member@harness.local');
+    await page.getByLabel(/^(账号或邮箱|邮箱)$/).fill('member@harness.local');
     await page
       .getByLabel('密码', { exact: true })
       .fill(readFileSync('../.local/auth/member-password', 'utf8').trim());
@@ -77,7 +77,7 @@ test.describe('real local OIDC', () => {
       fullPage: true,
       animations: 'disabled',
     });
-    await page.getByLabel('邮箱', { exact: true }).fill('member@harness.local');
+    await page.getByLabel(/^(账号或邮箱|邮箱)$/).fill('member@harness.local');
     const password = page.getByLabel('密码', { exact: true });
     await password.fill('synthetic-wrong-password');
     await page.getByRole('button', { name: '显示密码', exact: true }).click();
@@ -94,11 +94,11 @@ test.describe('real local OIDC', () => {
     await expect(page.getByRole('button', { name: '正在登录', exact: true })).toBeDisabled();
     await expect(page.getByRole('status').filter({ hasText: '正在验证账户' })).toBeVisible();
     await page.reload();
-    await page.getByLabel('邮箱', { exact: true }).fill('member@harness.local');
+    await page.getByLabel(/^(账号或邮箱|邮箱)$/).fill('member@harness.local');
     await password.fill('synthetic-wrong-password');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('请检查后重试');
-    await expect(page.getByLabel('邮箱', { exact: true })).toHaveValue('member@harness.local');
+    await expect(page.getByLabel(/^(账号或邮箱|邮箱)$/)).toHaveValue('member@harness.local');
     await expect(password).toHaveValue('');
     await expect(password).toBeFocused();
     await page.screenshot({
@@ -135,8 +135,10 @@ test.describe('real local OIDC', () => {
         }),
       ).toBeVisible();
       const cookies = await context.cookies();
-      const session = cookies.find((c) => c.name === '__Host-hc_session');
-      expect(session?.secure).toBe(true);
+      const secure = new URL(page.url()).protocol === 'https:';
+      const sessionName = secure ? '__Host-hc_session' : 'local_hc_session';
+      const session = cookies.find((c) => c.name === sessionName);
+      expect(session?.secure).toBe(secure);
       expect(session?.httpOnly).toBe(true);
       expect(session?.sameSite).toBe('Lax');
       const me = await page.request.get('/v1/me');
@@ -242,7 +244,7 @@ test.describe('real local OIDC', () => {
       await page.getByRole('button', { name: '退出登录', exact: true }).click();
       await expect(page.getByRole('heading', { name: '登录账户', exact: true })).toBeVisible();
       expect((await page.request.get('/v1/me')).status()).toBe(401);
-      expect((await context.cookies()).some((c) => c.name === '__Host-hc_session')).toBe(false);
+      expect((await context.cookies()).some((c) => c.name === sessionName)).toBe(false);
     });
   }
 

@@ -35,7 +35,7 @@ func (c modelControl) request(ctx context.Context, method, path string, input an
 		body, _ = json.Marshal(input)
 		defer clear(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.gateway.Endpoint+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, c.gateway.ServiceURL()+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, errModelControl
 	}

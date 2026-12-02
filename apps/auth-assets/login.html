@@ -139,18 +139,18 @@
           <input type="hidden" name="request" value="{{.Request}}" />
           <input type="hidden" name="csrf" value="{{.CSRF}}" />
           <div class="field">
-            <label for="login">邮箱</label>
+            <label for="login">{{if .Local}}账号或邮箱{{else}}邮箱{{end}}</label>
             <input
               id="login"
               name="login"
-              type="email"
+              type="{{if .Local}}text{{else}}email{{end}}"
               autocomplete="username"
               inputmode="email"
               autocapitalize="none"
               spellcheck="false"
               required
               maxlength="254"
-              placeholder="输入登录邮箱"
+              placeholder="{{if .Local}}输入 admin 或登录邮箱{{else}}输入登录邮箱{{end}}"
               value="{{.Email}}"
               {{if
               not

@@ -1,3 +1,4 @@
+import { randomUUID } from '../../shared/utils/random-uuid';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -107,7 +108,7 @@ export function RolesPanel({ user }: { user: CurrentUser }) {
         cause.status >= 400 &&
         cause.status < 500
       ) {
-        setRequestKey(crypto.randomUUID());
+        setRequestKey(randomUUID());
       }
     },
   });
@@ -115,7 +116,7 @@ export function RolesPanel({ user }: { user: CurrentUser }) {
   const open = (action: NonNullable<typeof dialog>['action'], target?: ManagedRole) => {
     mutation.reset();
     form.resetFields();
-    setRequestKey(crypto.randomUUID());
+    setRequestKey(randomUUID());
     setDialog({ action, target });
     form.setFieldsValue(target ?? { permissions: [], description: '' });
   };

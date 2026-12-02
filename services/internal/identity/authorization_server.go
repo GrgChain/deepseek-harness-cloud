@@ -31,6 +31,7 @@ var pkceVerifierPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 var challengePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 type AuthorizationServer struct {
+	browserCookies
 	pool      *pgxpool.Pool
 	options   *Options
 	key       *rsa.PrivateKey
@@ -91,7 +92,11 @@ func NewAuthorizationServer(pool *pgxpool.Pool, o *Options, limit func(context.C
 	if err != nil {
 		return nil, err
 	}
-	return &AuthorizationServer{pool: pool, options: o, key: key, signer: signer, kid: kid, dummyHash: dummy, limit: limit}, nil
+	return &AuthorizationServer{browserCookies: browserCookies{localHTTP: o.LocalHTTPOrigin != ""}, pool: pool, options: o, key: key, signer: signer, kid: kid, dummyHash: dummy, limit: limit}, nil
+}
+
+func (s *AuthorizationServer) IdentityHandler(service Authentication) *Handler {
+	return &Handler{service: service, browserCookies: s.browserCookies}
 }
 
 // The BFF uses the same token issuance and standard signature verifier in-process.
@@ -99,8 +104,8 @@ func NewAuthorizationServer(pool *pgxpool.Pool, o *Options, limit func(context.C
 func (s *AuthorizationServer) Client() *OIDCProvider {
 	o := s.options
 	return &OIDCProvider{options: o, internal: s, config: oauth2.Config{ClientID: o.ClientID, ClientSecret: o.ClientSecret,
-		Endpoint: oauth2.Endpoint{AuthURL: o.Issuer + "/authorize", TokenURL: o.Issuer + "/token"}, RedirectURL: o.PublicURL + "/auth/callback", Scopes: []string{"openid", "profile", "email"}},
-		verifier: oidc.NewVerifier(o.Issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&s.key.PublicKey}}, &oidc.Config{ClientID: o.ClientID, SupportedSigningAlgs: []string{oidc.RS256}})}
+		Endpoint: oauth2.Endpoint{AuthURL: o.BrowserOrigin() + "/oidc/authorize", TokenURL: o.BrowserOrigin() + "/oidc/token"}, RedirectURL: o.BrowserOrigin() + "/auth/callback", Scopes: []string{"openid", "profile", "email"}},
+		verifier: oidc.NewVerifier(o.BrowserOrigin()+"/oidc", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&s.key.PublicKey}}, &oidc.Config{ClientID: o.ClientID, SupportedSigningAlgs: []string{oidc.RS256}})}
 }
 func (s *AuthorizationServer) validateAuthorization(q url.Values) (authorizationRequest, error) {
 	var a authorizationRequest
@@ -111,7 +116,7 @@ func (s *AuthorizationServer) validateAuthorization(q url.Values) (authorization
 		}
 	}
 	a = authorizationRequest{q.Get("client_id"), q.Get("redirect_uri"), q.Get("state"), q.Get("nonce"), q.Get("code_challenge"), q.Get("scope")}
-	if a.ClientID != s.options.ClientID || a.RedirectURI != s.options.PublicURL+"/auth/callback" {
+	if a.ClientID != s.options.ClientID || a.RedirectURI != s.options.BrowserOrigin()+"/auth/callback" {
 		return a, protocolError("invalid_request")
 	}
 	if q.Get("response_type") != "code" {
@@ -229,7 +234,7 @@ func (s *AuthorizationServer) exchange(ctx context.Context, client, secret, code
 	if subtle.ConstantTimeCompare(digest(client), digest(s.options.ClientID)) != 1 || subtle.ConstantTimeCompare(digest(secret), digest(s.options.ClientSecret)) != 1 {
 		return result, protocolError("invalid_client")
 	}
-	if len(code) != 43 || !pkceVerifierPattern.MatchString(verifier) || redirect != s.options.PublicURL+"/auth/callback" {
+	if len(code) != 43 || !pkceVerifierPattern.MatchString(verifier) || redirect != s.options.BrowserOrigin()+"/auth/callback" {
 		return result, protocolError("invalid_grant")
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -270,7 +275,7 @@ func (s *AuthorizationServer) exchange(ctx context.Context, client, secret, code
 	access := randomSecret()
 	now := time.Now()
 	accessHash := digest(access)
-	claims := map[string]any{"iss": s.options.Issuer, "sub": a.ID, "aud": client, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "auth_time": authTime.Unix(), "nonce": nonce, "at_hash": base64.RawURLEncoding.EncodeToString(accessHash[:16]), "hc_auth_generation": a.Generation, "hc_credential_version": a.Version}
+	claims := map[string]any{"iss": s.options.BrowserOrigin() + "/oidc", "sub": a.ID, "aud": client, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "auth_time": authTime.Unix(), "nonce": nonce, "at_hash": base64.RawURLEncoding.EncodeToString(accessHash[:16]), "hc_auth_generation": a.Generation, "hc_credential_version": a.Version}
 	if strings.Contains(" "+scope+" ", " profile ") {
 		claims["name"] = a.Name
 	}

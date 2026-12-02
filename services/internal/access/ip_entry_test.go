@@ -73,62 +73,73 @@ func TestIPOnlyPortalUsesLoopbackHostAndPreservesLoginOrigin(t *testing.T) {
 }
 
 func TestIPWorkspaceWebSocketHandshakeAndFrames(t *testing.T) {
-	rules, _ := NewRules("https://portal.harness.test:42013", "harness.test")
-	id := webapi.ID()
-	host := rules.Host(id)
-	service := &browserService{target: Target{InstanceID: id, Host: host, IP: "172.18.0.5"}, cookie: []byte("dsh-auth-" + base64Host(rules.authority(host)) + "=v1.synthetic.signature")}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Origin") != rules.URL(host) {
-			t.Error("native WebSocket origin changed")
-		}
-		connection, buffer, err := http.NewResponseController(w).Hijack()
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer connection.Close()
-		_, _ = buffer.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: synthetic\r\n\r\n")
-		_ = buffer.Flush()
-		_, _ = connection.Write([]byte{0x81, 2, 'o', 'k'})
-		_, _ = io.Copy(io.Discard, connection)
-	}))
-	defer upstream.Close()
-	g := NewGateway(rules, webapi.ID(), service, nil)
-	defer g.Close()
-	g.transport.DialContext = testDial(upstream)
-	site := httptest.NewUnstartedServer(nil)
-	port := site.Listener.Addr().(*net.TCPAddr).Port
-	e := &IPEntry{options: IPOptions{Address: "127.0.0.1", PortalPort: port}, rules: rules, gateway: g}
-	site.Config.Handler = e.workspaceHandler(id)
-	site.StartTLS()
-	defer site.Close()
-	connection, err := tls.Dial("tcp", site.Listener.Addr().String(), &tls.Config{InsecureSkipVerify: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer connection.Close()
-	_ = connection.SetDeadline(time.Now().Add(3 * time.Second))
-	request := httptest.NewRequest("GET", e.options.Origin(port)+ipWorkspacePath(id)+"/api/remote.mux", nil)
-	request.Header.Set("Origin", e.options.Origin(port))
-	request.Header.Set("Connection", "Upgrade")
-	request.Header.Set("Upgrade", "websocket")
-	request.Header.Set("Sec-WebSocket-Version", "13")
-	request.Header.Set("Sec-WebSocket-Key", "MDEyMzQ1Njc4OWFiY2RlZg==")
-	request.Header.Set("Cookie", ipCookieName(SessionCookie, id)+"="+strings.Repeat("s", 43))
-	if err = request.Write(connection); err != nil {
-		t.Fatal(err)
-	}
-	buffer := bufio.NewReader(connection)
-	response, err := http.ReadResponse(buffer, request)
-	if err != nil {
-		t.Fatal("IP WebSocket handshake failed", err)
-	}
-	if response.StatusCode != 101 {
-		t.Fatal("IP WebSocket rejected", response.StatusCode)
-	}
-	frame := make([]byte, 4)
-	if _, err = io.ReadFull(buffer, frame); err != nil || string(frame[2:]) != "ok" {
-		t.Fatal("IP WebSocket frame did not reach browser", err)
+	for _, scheme := range []string{"https", "http"} {
+		t.Run(scheme, func(t *testing.T) {
+			rules, _ := NewRules("https://portal.harness.test:42013", "harness.test")
+			id := webapi.ID()
+			host := rules.Host(id)
+			service := &browserService{target: Target{InstanceID: id, Host: host, IP: "172.18.0.5"}, cookie: []byte("dsh-auth-" + base64Host(rules.authority(host)) + "=v1.synthetic.signature")}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Origin") != rules.URL(host) {
+					t.Error("native WebSocket origin changed")
+				}
+				connection, buffer, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer connection.Close()
+				_, _ = buffer.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: synthetic\r\n\r\n")
+				_ = buffer.Flush()
+				_, _ = connection.Write([]byte{0x81, 2, 'o', 'k'})
+				_, _ = io.Copy(io.Discard, connection)
+			}))
+			defer upstream.Close()
+			g := NewGateway(rules, webapi.ID(), service, nil)
+			defer g.Close()
+			g.transport.DialContext = testDial(upstream)
+			site := httptest.NewUnstartedServer(nil)
+			port := site.Listener.Addr().(*net.TCPAddr).Port
+			e := &IPEntry{options: IPOptions{Address: "127.0.0.1", PortalPort: port, Scheme: scheme}, rules: rules, gateway: g}
+			site.Config.Handler = e.workspaceHandler(id)
+			var connection net.Conn
+			var err error
+			if scheme == "https" {
+				site.StartTLS()
+				connection, err = tls.Dial("tcp", site.Listener.Addr().String(), &tls.Config{RootCAs: site.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs})
+			} else {
+				site.Start()
+				connection, err = net.Dial("tcp", site.Listener.Addr().String())
+			}
+			defer site.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer connection.Close()
+			_ = connection.SetDeadline(time.Now().Add(3 * time.Second))
+			request := httptest.NewRequest("GET", e.options.Origin(port)+ipWorkspacePath(id)+"/api/remote.mux", nil)
+			request.Header.Set("Origin", e.options.Origin(port))
+			request.Header.Set("Connection", "Upgrade")
+			request.Header.Set("Upgrade", "websocket")
+			request.Header.Set("Sec-WebSocket-Version", "13")
+			request.Header.Set("Sec-WebSocket-Key", "MDEyMzQ1Njc4OWFiY2RlZg==")
+			request.Header.Set("Cookie", workspaceCookieName(SessionCookie, id, scheme == "https")+"="+strings.Repeat("s", 43))
+			if err = request.Write(connection); err != nil {
+				t.Fatal(err)
+			}
+			buffer := bufio.NewReader(connection)
+			response, err := http.ReadResponse(buffer, request)
+			if err != nil {
+				t.Fatal("IP WebSocket handshake failed", err)
+			}
+			if response.StatusCode != 101 {
+				t.Fatal("IP WebSocket rejected", response.StatusCode)
+			}
+			frame := make([]byte, 4)
+			if _, err = io.ReadFull(buffer, frame); err != nil || string(frame[2:]) != "ok" {
+				t.Fatal("IP WebSocket frame did not reach browser", err)
+			}
+		})
 	}
 }
 
@@ -141,7 +152,7 @@ func TestIPWorkspaceOriginAndCookieIsolation(t *testing.T) {
 	defer g.Close()
 	e := &IPEntry{options: opts, rules: rules, gateway: g}
 	h := e.workspaceHandler(id)
-	challengeName, sessionName := ipCookieName(ChallengeCookie, id), ipCookieName(SessionCookie, id)
+	challengeName, sessionName := workspaceCookieName(ChallengeCookie, id, true), workspaceCookieName(SessionCookie, id, true)
 	request := func(path, origin, cookies string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", opts.Origin(42013)+ipWorkspacePath(id)+path, nil)
 		r.RemoteAddr = "192.168.1.30:51000"

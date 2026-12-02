@@ -22,7 +22,7 @@ function validateIPInstance(instance: Instance, portalOrigin: string) {
   const portal = new URL(portalOrigin);
   if (
     !uuid.test(instance.id) ||
-    portal.protocol !== 'https:' ||
+    (portal.protocol !== 'https:' && portal.protocol !== 'http:') ||
     portal.origin !== portalOrigin ||
     !isIPPortal(portalOrigin) ||
     typeof instance.access_host !== 'string' ||
@@ -99,7 +99,6 @@ export class AccessClient {
       canonical.protocol !== 'https:' ||
       canonical.hostname !== instance.access_host ||
       ip.origin !== endpoint.ip_origin ||
-      ip.protocol !== 'https:' ||
       ip.hostname !== portal.hostname ||
       ip.origin !== portal.origin ||
       endpoint.ip_base_path !== `/dsh/${instance.id}`
@@ -117,6 +116,9 @@ export class AccessClient {
     try {
       challenge = await this.response<Challenge>(origin + '/__dsh/challenge', {
         credentials: 'include',
+        ...(portalOrigin.startsWith('http://')
+          ? { headers: { 'X-HC-Workspace-Challenge': '1' } }
+          : {}),
       });
     } catch (error) {
       // Browser fetch cannot distinguish TLS trust, DNS, CORS and network failures.

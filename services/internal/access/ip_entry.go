@@ -28,7 +28,7 @@ func browserPortal(r *http.Request, fallback string) string {
 	return fallback
 }
 
-// IPEntry serves the Portal and instance-specific DSH mounts on one TLS port.
+// IPEntry serves the Portal and instance-specific DSH mounts on one port.
 // Upstream selection and authorization stay in Gateway.
 type IPEntry struct {
 	options   IPOptions
@@ -41,14 +41,7 @@ type IPEntry struct {
 	server    *http.Server
 }
 
-func NewIPEntry(runtime *Runtime, gateway http.Handler) (*IPEntry, error) {
-	if runtime.Options.IPAccess == nil {
-		return nil, nil
-	}
-	o := *runtime.Options.IPAccess
-	if o.Validate() != nil {
-		return nil, ErrConfiguration
-	}
+func ipServerTLS(o IPOptions) (*tls.Config, error) {
 	certPEM, err := config.ReadPrivateFile(o.CertificateFile)
 	if err != nil {
 		return nil, ErrConfiguration
@@ -64,6 +57,17 @@ func NewIPEntry(runtime *Runtime, gateway http.Handler) (*IPEntry, error) {
 	}
 	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
 	if err != nil || leaf.VerifyHostname(o.Address) != nil || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) {
+		return nil, ErrConfiguration
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}, nil
+}
+
+func NewIPEntry(runtime *Runtime, gateway http.Handler) (*IPEntry, error) {
+	if runtime.Options.IPAccess == nil {
+		return nil, nil
+	}
+	o := *runtime.Options.IPAccess
+	if o.Validate() != nil {
 		return nil, ErrConfiguration
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -86,8 +90,14 @@ func NewIPEntry(runtime *Runtime, gateway http.Handler) (*IPEntry, error) {
 	canonical, _ := url.Parse(runtime.Rules.PortalOrigin)
 	transport.TLSClientConfig.ServerName = canonical.Hostname()
 	upstream, _ := url.Parse(o.PortalUpstream)
-	entry := &IPEntry{options: o, rules: runtime.Rules, gateway: gateway, transport: transport,
-		tls: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}}
+	entry := &IPEntry{options: o, rules: runtime.Rules, gateway: gateway, transport: transport}
+	if o.Scheme != "http" {
+		var err error
+		entry.tls, err = ipServerTLS(o)
+		if err != nil {
+			return nil, err
+		}
+	}
 	entry.portal = &httputil.ReverseProxy{Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0), Rewrite: func(p *httputil.ProxyRequest) {
 		p.SetURL(upstream)
 		p.Out.Host = canonical.Host
@@ -96,7 +106,7 @@ func NewIPEntry(runtime *Runtime, gateway http.Handler) (*IPEntry, error) {
 		}
 		stripForwarding(p.Out.Header)
 		p.Out.Header.Set("X-HC-Public-Origin", o.Origin(o.PortalPort))
-		if singleOrigin(p.In, o.Origin(o.PortalPort)) {
+		if o.Scheme != "http" && singleOrigin(p.In, o.Origin(o.PortalPort)) {
 			p.Out.Header.Set("Origin", runtime.Rules.PortalOrigin)
 		}
 	}, ModifyResponse: func(response *http.Response) error {
@@ -149,14 +159,14 @@ func rewriteIPHeaders(headers http.Header, canonicalPortal, ipPortal, canonicalW
 		headers.Set("Access-Control-Allow-Origin", ipPortal)
 	}
 	if id != "" {
-		cookies := headers.Values("Set-Cookie")
+		cookies := (&http.Response{Header: headers}).Cookies()
 		headers.Del("Set-Cookie")
 		for _, cookie := range cookies {
-			for _, name := range []string{ChallengeCookie, SessionCookie} {
-				if strings.HasPrefix(cookie, name+"=") {
-					headers.Add("Set-Cookie", ipCookieName(name, id)+strings.Replace(strings.TrimPrefix(cookie, name), "Path=/;", "Path="+ipWorkspacePath(id)+"/;", 1))
-					break
-				}
+			if cookie.Name == ChallengeCookie || cookie.Name == SessionCookie {
+				cookie.Secure = !strings.HasPrefix(ipPortal, "http://")
+				cookie.Name = workspaceCookieName(cookie.Name, id, cookie.Secure)
+				cookie.Path = ipWorkspacePath(id) + "/"
+				headers.Add("Set-Cookie", cookie.String())
 			}
 		}
 	}
@@ -187,8 +197,12 @@ func (w *ipResponseWriter) Write(body []byte) (int, error) {
 }
 func ipWorkspacePath(id string) string { return "/dsh/" + id }
 
-func ipCookieName(name, id string) string {
-	return strings.Replace(name, "__Host-", "__Secure-", 1) + "_" + strings.ReplaceAll(id, "-", "")
+func workspaceCookieName(name, id string, secure bool) string {
+	prefix := "__Secure-"
+	if !secure {
+		prefix = "local_"
+	}
+	return prefix + strings.TrimPrefix(name, "__Host-") + "_" + strings.ReplaceAll(id, "-", "")
 }
 
 func (e *IPEntry) workspaceHandler(id string) http.Handler {
@@ -213,14 +227,18 @@ func (e *IPEntry) workspaceHandler(id string) http.Handler {
 		}
 		// Same-origin fetch does not send Origin for GET requests. Only accept
 		// the browser's same-origin fetch metadata for this public challenge.
-		if r.URL.Path == prefix+"/__dsh/challenge" && len(r.Header.Values("Origin")) == 0 && r.Header.Get("Sec-Fetch-Site") == "same-origin" && r.Header.Get("Sec-Fetch-Mode") == "cors" {
+		sameOriginFetch := r.Header.Get("Sec-Fetch-Site") == "same-origin" && r.Header.Get("Sec-Fetch-Mode") == "cors"
+		// LAN HTTP browsers omit Fetch Metadata. A cross-origin browser cannot send
+		// our custom challenge header without a successful CORS preflight.
+		localFetch := e.options.Scheme == "http" && r.Header.Get("X-HC-Workspace-Challenge") == "1"
+		if r.URL.Path == prefix+"/__dsh/challenge" && len(r.Header.Values("Origin")) == 0 && (sameOriginFetch || localFetch) {
 			r.Header.Set("Origin", e.rules.PortalOrigin)
 		}
 		cookies := r.Cookies()
 		r.Header.Del("Cookie")
 		for _, cookie := range cookies {
 			for _, name := range []string{ChallengeCookie, SessionCookie} {
-				if cookie.Name == ipCookieName(name, id) {
+				if cookie.Name == workspaceCookieName(name, id, e.options.Scheme != "http") {
 					r.AddCookie(&http.Cookie{Name: name, Value: cookie.Value})
 				}
 			}
@@ -269,13 +287,16 @@ func (e *IPEntry) Start(ctx context.Context) error {
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(e.options.Address, strconv.Itoa(e.options.PortalPort)))
 	if err != nil {
-		return errors.New("IP access TLS port is unavailable")
+		return errors.New("IP access port is unavailable")
 	}
 	server := &http.Server{Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	e.mu.Lock()
 	e.server = server
 	e.mu.Unlock()
-	go func() { _ = server.Serve(tls.NewListener(listener, e.tls)) }()
+	if e.tls != nil {
+		listener = tls.NewListener(listener, e.tls)
+	}
+	go func() { _ = server.Serve(listener) }()
 	return nil
 }
 

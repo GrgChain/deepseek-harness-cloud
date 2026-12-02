@@ -1,3 +1,6 @@
+import { sha256 } from '@noble/hashes/sha2';
+import { bytesToHex } from '@noble/hashes/utils';
+import { randomUUID } from '../../shared/utils/random-uuid';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -70,7 +73,7 @@ export function ProviderAccountEditor({
   const [manualError, setManualError] = useState('');
   const [contextWindow, setContextWindow] = useState(131072);
   const [outputLimit, setOutputLimit] = useState(16384);
-  const receipt = useRef(crypto.randomUUID());
+  const receipt = useRef(randomUUID());
   const previousDigest = useRef('');
   const providers = useQuery({
     queryKey: ['model-providers', user.id],
@@ -150,12 +153,10 @@ export function ProviderAccountEditor({
       };
       if (account) return client.updateProviderAccount(user, account, input);
       const bytes = new TextEncoder().encode(JSON.stringify(input));
-      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
-        b.toString(16).padStart(2, '0'),
-      ).join('');
+      const digest = bytesToHex(sha256(bytes));
       bytes.fill(0);
       if (previousDigest.current && previousDigest.current !== digest)
-        receipt.current = crypto.randomUUID();
+        receipt.current = randomUUID();
       previousDigest.current = digest;
       return client.createProviderAccount(user, input, receipt.current);
     },

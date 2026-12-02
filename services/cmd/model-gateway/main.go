@@ -69,27 +69,23 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	cert, err := config.ReadPrivateFile(o.CertificateFile)
-	if err != nil {
-		return err
-	}
-	key, err := config.ReadPrivateFile(o.CertificateKeyFile)
-	if err != nil {
-		return err
-	}
-	defer clear(key)
-	pair, err := tls.X509KeyPair(cert, key)
-	if err != nil {
-		return errors.New("model gateway TLS unavailable")
-	}
 	listener, err := net.Listen("tcp", o.Address)
 	if err != nil {
 		return errors.New("model gateway address unavailable")
 	}
 	defer listener.Close()
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 125 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0), TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 125 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0)}
 	done := make(chan error, 1)
-	go func() { done <- server.ServeTLS(listener, "", "") }()
+	if o.Scheme != "http" {
+		tlsConfig, err := serverTLS(o)
+		if err != nil {
+			return err
+		}
+		server.TLSConfig = tlsConfig
+		go func() { done <- server.ServeTLS(listener, "", "") }()
+	} else {
+		go func() { done <- server.Serve(listener) }()
+	}
 	slog.Info("Platform model gateway started")
 	select {
 	case err := <-done:
@@ -102,6 +98,22 @@ func run() error {
 		return server.Shutdown(shutdown)
 	}
 	return nil
+}
+func serverTLS(o modelgateway.Options) (*tls.Config, error) {
+	cert, err := config.ReadPrivateFile(o.CertificateFile)
+	if err != nil {
+		return nil, err
+	}
+	key, err := config.ReadPrivateFile(o.CertificateKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	pair, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		return nil, errors.New("model gateway TLS unavailable")
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{pair}}, nil
 }
 func main() {
 	if run() != nil {

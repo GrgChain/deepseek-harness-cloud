@@ -111,4 +111,11 @@ func TestApprovalBindsPublicWebPolicyToInspectedNetworkHelper(t *testing.T) {
 	if err != nil || m.NetworkAdapter != NetworkAdapter {
 		t.Fatal("verified public web policy missing from approval", err)
 	}
+	sources["network-helper.py"] = []byte(`PUBLIC_WEB_PORTS = ("80", "443")`)
+	image.Files["network-helper.py"] = SHA(sources["network-helper.py"])
+	tcp, err := manifestFromFacts(c, sources, image)
+	if err != nil || tcp.NetworkAdapter != TCPNetworkAdapter || !CompatibleUpgrade(m, tcp) {
+		t.Fatal("verified TCP port rules should retain network compatibility")
+	}
+
 }

@@ -144,6 +144,13 @@ def main():
         os.umask(old_umask)
     for name in ["ingress-cert.pem", "ingress-key.pem", "ca.pem"]:
         private_file(PRIVATE / name)
+    access_file = ROOT / ".local/access-config.json"
+    access = json.loads(private_file(access_file)) if access_file.exists() else {}
+    local_http = (
+        access.get("ip_only") is True
+        and access.get("environment") == "local"
+        and access.get("ip_access", {}).get("scheme") == "http"
+    )
     options = {
         "schema_version": 1,
         "address": "10.51.0.1:14000",
@@ -154,6 +161,8 @@ def main():
         "data_key_id": "local-v1",
         "environment": "local",
     }
+    if local_http:
+        options["scheme"] = "http"
     private_file(PRIVATE / "config.json", json.dumps(options, indent=2).encode())
     policy = {
         "endpoint": "https://10.51.0.1:14000",
@@ -164,6 +173,8 @@ def main():
         "probe_fallbacks_disabled": True,
         "models": [],
     }
+    if local_http:
+        policy["local_http"] = True
     private_file(PRIVATE / "gateway-policy.json", json.dumps(policy, indent=2).encode())
     print(
         "Native Go model gateway configuration ready; run migrations/grants, configure Worker, then start the Go process."

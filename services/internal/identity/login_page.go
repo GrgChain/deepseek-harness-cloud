@@ -20,5 +20,8 @@ func (s *AuthorizationServer) loginPage(w http.ResponseWriter, status int, reque
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = loginTemplate.Execute(w, struct{ Request, CSRF, Error, Email string }{request, csrf, message, email})
+	_ = loginTemplate.Execute(w, struct {
+		Request, CSRF, Error, Email string
+		Local                       bool
+	}{request, csrf, message, email, s.options != nil && s.options.Environment == "local"})
 }

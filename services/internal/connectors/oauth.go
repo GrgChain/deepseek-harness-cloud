@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -54,7 +55,7 @@ func (s *Service) oauthRedirect(browserOrigin ...string) (string, error) {
 		origin = s.ipPortalOrigin
 	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")) {
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || (s.environment == "local" && origin == s.ipPortalOrigin && net.ParseIP(u.Hostname()).IsPrivate()))) {
 		return "", invalid("平台尚未配置有效的 OAuth 回调地址")
 	}
 	return origin + "/v1/connectors/oauth/callback", nil

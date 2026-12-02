@@ -124,6 +124,11 @@ func Run(role string) error {
 			if accessRuntime != nil && (o.PublicURL != accessRuntime.Rules.PortalOrigin || o.OrganizationID != accessRuntime.Options.OrganizationID || o.Environment != accessRuntime.Options.Environment || o.KeyID != accessRuntime.Options.DataKeyID) {
 				return access.ErrConfiguration
 			}
+			if accessRuntime != nil {
+				if ip := accessRuntime.Options.IPAccess; ip != nil && ip.Scheme == "http" {
+					o.LocalHTTPOrigin = ip.Origin(ip.PortalPort)
+				}
+			}
 			authorizationServer, err := identity.NewAuthorizationServer(pool, o, allowRequests)
 			if err != nil {
 				return err
@@ -133,7 +138,7 @@ func Run(role string) error {
 				return err
 			}
 			handler.WithOIDCProvider(authorizationServer)
-			handler.WithIdentity(identity.NewHandler(identity.NewService(pool, authorizationServer.Client(), cipher, o.Environment, o.OrganizationID, o.PublicURL)))
+			handler.WithIdentity(authorizationServer.IdentityHandler(identity.NewService(pool, authorizationServer.Client(), cipher, o.Environment, o.OrganizationID, o.BrowserOrigin())))
 			var policy *settings.Policy
 			if path := os.Getenv("HC_MODEL_ALLOWLIST_FILE"); path != "" {
 				data, err := config.ReadPrivateFile(path)
@@ -178,7 +183,7 @@ func Run(role string) error {
 				Resources:     instances.NewQueryHandler(instances.NewQueryService(pool, cursor)),
 				Access:        entry,
 				Commands:      instances.NewCommandHandler(instances.NewCommandService(pool, commandGate, maintenance == "true").WithSkills(skillService), allowRequests),
-			}, o.PublicURL)
+			}, o.BrowserOrigin())
 		}
 	}
 	var root http.Handler = handler

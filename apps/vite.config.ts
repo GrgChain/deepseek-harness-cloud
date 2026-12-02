@@ -10,11 +10,14 @@ const authDirectory = fileURLToPath(new URL('../.local/auth/', import.meta.url))
 const accessDirectory = fileURLToPath(new URL('../.local/access/', import.meta.url));
 const accessConfigPath = fileURLToPath(new URL('../.local/access-config.json', import.meta.url));
 const accessEnabled = existsSync(accessConfigPath);
-const ipOnly = accessEnabled && JSON.parse(readFileSync(accessConfigPath, 'utf8')).ip_only === true;
+const access = accessEnabled ? JSON.parse(readFileSync(accessConfigPath, 'utf8')) : undefined;
+const ipOnly = access?.ip_only === true;
+const localHTTP = ipOnly && access.environment === 'local' && access.ip_access?.scheme === 'http';
 const tlsDirectory = accessEnabled ? accessDirectory : authDirectory;
-const tls = existsSync(tlsDirectory + 'cert.pem')
-  ? { cert: readFileSync(tlsDirectory + 'cert.pem'), key: readFileSync(tlsDirectory + 'key.pem') }
-  : undefined;
+const tls =
+  !localHTTP && existsSync(tlsDirectory + 'cert.pem')
+    ? { cert: readFileSync(tlsDirectory + 'cert.pem'), key: readFileSync(tlsDirectory + 'key.pem') }
+    : undefined;
 
 export default defineConfig({
   plugins: [
@@ -52,7 +55,7 @@ export default defineConfig({
       },
     },
   },
-  preview: { port: 42013, strictPort: true, host: '127.0.0.1' },
+  preview: { https: tls, port: 42013, strictPort: true, host: '127.0.0.1' },
   server: {
     https: tls,
     port: 42013,

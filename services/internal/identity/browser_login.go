@@ -43,12 +43,12 @@ func (s *AuthorizationServer) browserFormState(ctx context.Context, id, browser,
 	return state, err
 }
 
-func restartBrowserLogin(w http.ResponseWriter, r *http.Request, path string) {
+func (s *AuthorizationServer) restartBrowserLogin(w http.ResponseWriter, r *http.Request, path string) {
 	target := "/auth/login"
 	if path != "" {
 		target += "?return_to=" + url.QueryEscape(path)
 	}
-	setCookie(w, ProviderCookie, "", -1)
+	s.setCookie(w, ProviderCookie, "", -1)
 	w.Header().Del("Content-Type")
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

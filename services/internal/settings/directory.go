@@ -62,7 +62,7 @@ func (s *Service) GetDirectory(ctx context.Context, p identity.Principal, versio
 	return readDirectory(ctx, tx, m)
 }
 func gatewayDirectory(ctx context.Context, client *http.Client, gateway Gateway, key string, policy *Policy) ([]ModelManifest, string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gateway.Endpoint+"/v1/models", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gateway.ServiceURL()+"/v1/models", nil)
 	if err != nil {
 		return nil, "MODEL_PROTOCOL_INVALID"
 	}

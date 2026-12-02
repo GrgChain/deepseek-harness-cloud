@@ -14,6 +14,7 @@ import (
 
 type Options struct {
 	SchemaVersion      int      `json:"schema_version"`
+	Scheme             string   `json:"scheme,omitempty"`
 	Address            string   `json:"address"`
 	CertificateFile    string   `json:"certificate_file"`
 	CertificateKeyFile string   `json:"certificate_key_file"`
@@ -42,7 +43,18 @@ func LoadOptions(path string) (Options, error) {
 	if err != nil || e != nil || n <= 10000 || n > 65535 || ip == nil || (!ip.IsPrivate() && !ip.IsLoopback()) || ip.IsUnspecified() {
 		return o, errProtocol
 	}
-	for _, p := range []string{o.CertificateFile, o.CertificateKeyFile, o.ControlKeyFile, o.DataKeyFile} {
+	paths := []string{o.ControlKeyFile, o.DataKeyFile}
+	switch o.Scheme {
+	case "", "https":
+		paths = append(paths, o.CertificateFile, o.CertificateKeyFile)
+	case "http":
+		if o.Environment != "local" {
+			return o, errProtocol
+		}
+	default:
+		return o, errProtocol
+	}
+	for _, p := range paths {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 			return o, errProtocol
 		}
