@@ -15,11 +15,11 @@ const usedModelVersion = `(EXISTS(SELECT 1 FROM organization_defaults d WHERE d.
  OR EXISTS(SELECT 1 FROM user_model_defaults d WHERE d.org_id=c.org_id AND d.connection_id=c.id AND d.connection_version=c.version)
  OR EXISTS(SELECT 1 FROM instances i WHERE i.org_id=c.org_id AND i.model_config_id=c.id AND i.model_config_version=c.version AND i.deleted_at IS NULL AND i.desired_state<>'DELETED'))`
 
-// Active personal models get their initial check and successful versions renew
-// before the evidence expires, even without a default or workspace reference.
-// Rotation/removal fence older versions; unused failures require explicit retry.
-const automaticValidationTarget = `((c.status IN ('VALID','INVALID') AND ` + usedModelVersion + `)
- OR (c.status IN ('UNVALIDATED','VALID') AND EXISTS(SELECT 1 FROM user_model_connections h JOIN user_model_connection_versions p ON p.connection_id=h.id AND p.version=h.current_version
+// Personal provider models receive one automatic initial check after sync.
+// Later checks require an explicit validation request. Rotation/removal fences
+// older versions, and failed checks remain available for manual retry.
+const automaticValidationTarget = `((c.status IN ('VALID','INVALID') AND ` + usedModelVersion + ` AND NOT EXISTS(SELECT 1 FROM user_model_connections h WHERE h.org_id=c.org_id AND h.id=c.id))
+ OR (c.status='UNVALIDATED' AND EXISTS(SELECT 1 FROM user_model_connections h JOIN user_model_connection_versions p ON p.connection_id=h.id AND p.version=h.current_version
  WHERE h.org_id=c.org_id AND h.id=c.id AND h.current_version=c.version AND h.enabled AND h.archived_at IS NULL AND NOT h.provider_retired AND p.sync_status='SYNCED')))`
 
 type AutoValidator struct{ service *Service }

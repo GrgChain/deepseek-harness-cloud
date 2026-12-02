@@ -266,7 +266,7 @@ PENDING_IDENTITY表示凭据供应尚未确认，不能登录/创建资源；重
 
 输入{name,provider,api_base,api_key?,models:ModelSelection[],expected_version}；新增要求api_key，编辑省略保留本人原密钥，1～20个模型须同一提供商/API根。返回ProviderAccount包含独立id、version、status、credential_configured与models；每模型含既有PersonalModel、冻结selection与in_use。Key无回显。写操作均要求Origin/CSRF。读需personal-model:read，新增/修改/目录需write，移除模型和整组删除另需revoke。引用冲突MODEL_IN_USE为409，版本冲突VERSION_CONFLICT为409；失败整批回滚。目录同步共用每Owner 10次/分钟，不调用推理。
 
-模型提供商账号创建或更新返回202只代表配置已保存。后台同步成功后，新增及密钥变更的个人模型当前版本自动进行真实能力校验；查询账号内模型的validation状态跟踪结果，浏览器无需额外发起validate。仅改名或保留模型不重复校验，失败可使用原单模型validate接口手动重试。自动与手动共用版本租约和探测预算。
+模型提供商账号创建或更新返回202只代表配置已保存。后台同步成功后，新增及密钥变更的个人模型当前版本自动进行一次真实能力校验；查询账号内模型的validation状态跟踪结果，浏览器无需额外发起首轮validate。首轮完成后不由后台周期性调用模型，失败或证据过期时使用原单模型validate接口手动重试。自动与手动共用版本租约和探测预算。
 
 ### 用户删除
 
