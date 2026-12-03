@@ -411,6 +411,32 @@ test('browser challenge uses host cookies and ticket is issued only in private J
   expect((await client.prepare(user, instance, portal)).ticket).toBe('t'.repeat(43));
   expect(paths).toEqual([`https://${host}:42013/__dsh/challenge`, `/v1/instances/${id}:access`]);
 });
+test.each([-2000, 300_000])(
+  'workspace entry uses server time with a client clock offset of %i ms',
+  async (offset) => {
+    const issuedAt = Date.parse('2026-12-01T10:00:00.987Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(issuedAt + offset);
+    const headers = { Date: new Date(issuedAt).toUTCString() };
+    const grant = {
+      challenge_id: challenge.challenge_id,
+      ticket: 't'.repeat(43),
+      handoff_url: `https://${host}:42013/__dsh/handoff`,
+      expires_at: new Date(issuedAt + 45_000).toISOString(),
+    };
+    const client = new AccessClient(async (path) => {
+      const body = String(path).endsWith('/__dsh/challenge')
+        ? {
+            challenge_id: challenge.challenge_id,
+            expires_at: new Date(issuedAt + 60_000).toISOString(),
+          }
+        : grant;
+      return new Response(JSON.stringify(body), { headers });
+    });
+    await expect(client.prepare(user, instance, portal)).resolves.toEqual(grant);
+  },
+);
+
 test('foreign handoff URL, changed challenge and raw errors are rejected', async () => {
   for (const change of [
     { handoff_url: 'https://foreign.test/?token=secret' },

@@ -69,6 +69,9 @@ func TestGatewayBrowserBoundaryBeforeUpstream(t *testing.T) {
 	if w.Code != 200 || svc.challenges != 1 || svc.previous != strings.Repeat("p", 43) || w.Header().Get("Access-Control-Allow-Origin") != rules.PortalOrigin || w.Header().Get("Access-Control-Allow-Credentials") != "true" || len(limits) != 2 || limits[0] != 30 || limits[1] != 300 {
 		t.Fatal("challenge binding, exact CORS or limits missing")
 	}
+	if w.Header().Get("Access-Control-Expose-Headers") != "Date" {
+		t.Fatal("portal cannot read the challenge response time")
+	}
 	for _, cookie := range w.Result().Cookies() {
 		if cookie.Name != ChallengeCookie || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Domain != "" || cookie.Path != "/" || cookie.MaxAge > 60 {
 			t.Fatal("challenge cookie is not restricted to this host")
