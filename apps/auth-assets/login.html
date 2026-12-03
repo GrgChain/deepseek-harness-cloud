@@ -133,7 +133,9 @@
           <p class="intro">登录后，继续你的工作。</p>
         </header>
         {{if .Error}}
-        <p id="login-error" class="error" role="alert">{{.Error}}</p>
+        <p id="login-error" class="error" role="alert">
+          {{.Error}}{{if .RequestID}}<br />请求编号 <code>{{.RequestID}}</code>{{end}}
+        </p>
         {{end}}
         <form method="post" action="/oidc/login">
           <input type="hidden" name="request" value="{{.Request}}" />

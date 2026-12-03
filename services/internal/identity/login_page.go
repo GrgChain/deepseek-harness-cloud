@@ -21,7 +21,7 @@ func (s *AuthorizationServer) loginPage(w http.ResponseWriter, status int, reque
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_ = loginTemplate.Execute(w, struct {
-		Request, CSRF, Error, Email string
-		Local                       bool
-	}{request, csrf, message, email, s.options != nil && s.options.Environment == "local"})
+		Request, CSRF, Error, Email, RequestID string
+		Local                                  bool
+	}{request, csrf, message, email, w.Header().Get("X-Request-ID"), s.options != nil && s.options.Environment == "local"})
 }

@@ -27,6 +27,12 @@ import (
 
 const ProviderCookie = "__Host-hc_identity"
 
+// Detailed reasons stay in server diagnostics. The browser receives the same 401.
+type credentialRejection string
+
+func (r credentialRejection) Error() string { return string(r) }
+func (r credentialRejection) Unwrap() error { return ErrUnauthenticated }
+
 var pkceVerifierPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 var challengePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
@@ -179,7 +185,8 @@ func (s *AuthorizationServer) passwordLogin(ctx context.Context, request, browse
 	if err != nil {
 		compare = s.dummyHash
 	}
-	valid := bcrypt.CompareHashAndPassword(compare, []byte(password)) == nil && err == nil
+	accountAvailable := err == nil
+	valid := bcrypt.CompareHashAndPassword(compare, []byte(password)) == nil && accountAvailable
 	clear(hash)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -202,7 +209,10 @@ func (s *AuthorizationServer) passwordLogin(ctx context.Context, request, browse
 		if tx.Commit(ctx) != nil {
 			return "", ErrUnavailable
 		}
-		return "", ErrUnauthenticated
+		if !accountAvailable {
+			return "", credentialRejection("account_unavailable")
+		}
+		return "", credentialRejection("password_mismatch")
 	}
 	current, currentHash, err := scanAccount(tx.QueryRow(ctx, accountQuery+` AND a.id=$3 FOR SHARE OF a`, s.options.OrganizationID, s.options.Issuer, a.ID))
 	clear(currentHash)

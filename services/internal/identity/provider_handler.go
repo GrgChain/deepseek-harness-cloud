@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -137,6 +138,9 @@ func (s *AuthorizationServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 				protocolFailure(w, 503, "temporarily_unavailable")
 				return
 			}
+			reason := credentialRejection("login_rejected")
+			errors.As(err, &reason)
+			slog.InfoContext(ctx, "browser login rejected", "request_id", w.Header().Get("X-Request-ID"), "reason", string(reason))
 			s.loginPage(w, 401, id, csrf, "邮箱或密码不正确，或账户暂不可用，请检查后重试。", r.PostForm.Get("login"))
 			return
 		}
