@@ -434,11 +434,9 @@ test('validation and setting defaults are model operations inside the provider',
     });
   });
   await page.getByRole('button', { name: '展开 我的提供商' }).click();
-  await page
-    .locator('.provider-connected-model')
-    .filter({ hasText: 'current-a' })
-    .getByRole('button', { name: '重试校验' })
-    .click();
+  const row = page.locator('.provider-connected-model').filter({ hasText: 'current-a' });
+  await expect(row.getByText('需重新校验', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: '重试校验' }).click();
   await expect.poll(() => validates).toBe(1);
   await page
     .locator('.provider-connected-model')

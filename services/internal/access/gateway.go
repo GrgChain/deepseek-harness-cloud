@@ -142,6 +142,7 @@ func (g *Gateway) challenge(w http.ResponseWriter, r *http.Request, host string)
 	w.Header().Set("Access-Control-Allow-Origin", g.rules.PortalOrigin)
 	w.Header().Set("Access-Control-Allow-Credentials", "true")
 	w.Header().Set("Access-Control-Allow-Methods", "GET")
+	w.Header().Set("Access-Control-Expose-Headers", "Date")
 	w.Header().Set("Vary", "Origin")
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil || net.ParseIP(ip) == nil || g.limit == nil || g.service == nil {

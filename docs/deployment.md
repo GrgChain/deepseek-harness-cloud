@@ -88,7 +88,9 @@ DSH 运行镜像基于固定 digest 的 Ubuntu 24.04 LTS，预装 Node.js 24.21.
 
 Access JSON 使用 `schema_version=1`，含 `organization_id`、`workspace_organization_id`、`control_user_id`、`workspace_engine`、`environment`、`data_key_file`、`data_key_id`、`portal_origin`、`instance_domain`。Gateway 只读取 Worker 发布的加密原生会话；所有请求在平台PG中核验 Workspace/Build/参数归属和当前平台授权。`make access-init` 在无活跃实例时生成独立站点证书与配置，本地 Vite 开发服务或构建后的静态preview提供同站 HTTPS 和固定回环 Gateway 转发；正式入口部署清单及恢复演练仍待完成。
 
-本地使用仅 IP 入口。更新服务后，在本机运行 `HC_IP_ONLY=true HC_PUBLIC_IP=192.168.20.171 make ip-access-init`，再重启 API、控制台和 Gateway。首次部署须先运行 `make access-init` 初始化内部访问配置；已有环境直接更新 IP 配置即可。该命令保留原有身份和运行中工作空间配置，使用现有开发 CA 为指定 IP 签发独立证书；地址须为本机可监听的 IP。控制台入口为 `https://192.168.20.171:42013`，工作空间使用同一入口下的 `/dsh/<实例UUID>/`，静态资源、插件及 WebSocket 均在此路径下转发。可通过 `HC_IP_PORTAL_PORT` 调整统一端口。使用者需信任开发 CA，网络只需放行该 HTTPS 端口，无需配置域名解析。
+本地局域网 HTTP 部署先运行 `make access-init` 初始化访问配置，再运行 `HC_IP_ONLY=true HC_IP_SCHEME=http HC_PUBLIC_IP=192.168.20.171 make ip-access-init`。重启 API、控制台和 Gateway 后，其他电脑可打开 `http://192.168.20.171:42013/login`，工作空间、静态资源和 WebSocket 共用该端口。HTTP 模式要求本地环境和私网或回环 IP，网关到控制台的回环上游也使用 HTTP。密码和会话在局域网中明文传输。OIDC 通过该 IP 提供发现、令牌及回调地址，已有用户继续使用原身份映射。端口由 `HC_IP_PORTAL_PORT` 指定。对接第三方 OAuth 时需登记当前回调地址，第三方对 HTTP 的支持由其决定。重新初始化时会沿用已选协议，设置 `HC_IP_SCHEME=https` 可启用 IP 证书。
+
+模型网关在 Docker 专用网桥上服务。新部署先选择 IP 协议，再运行 `make model-gateway-init`。已有部署切换到 HTTP 时，在模型网关的私有配置中设置 `"scheme": "http"`，在 API 和 Worker 共用的模型允许列表及对应的 `gateway-policy.json` 网关条目中设置 `"local_http": true`。本地 HTTP 使用单一私网 IPv4 地址、显式端口和该地址的 `/32` 批准范围。历史模型绑定继续使用已保存的端点标识。先按兼容运行镜像升级流程发布支持 HTTP 的模板，再一并重启模型网关、Worker 和 API。第三方模型按供应商提供的地址连接。
 
 连接器 OAuth 在 IP 入口发起时使用已批准的 IP 控制台回调；外部 OAuth 应用须登记对应的 `/v1/connectors/oauth/callback` 地址。入口转发保持各 API 自身的长任务和流式预算。使用系统代理的浏览器应将此内网 IP 设为直连；本机已验证系统代理可能使 IP WebSocket 握手超时，直连正常。
 
@@ -100,7 +102,7 @@ Portal 增量构建保留 `apps/dist` 中原有的带摘要静态资源，供已
 
 本机浏览器应信任`.local/auth/cert.pem`开发CA；只为控制台接受一次证书警告时，新实例Host的跨站fetch仍可能被浏览器拒绝。入口连接失败后保留原无opener窗口，导航到该实例`/__dsh/connect`供确认站点安全连接，然后返回控制台重新执行完整交接。该公开静态页无Cookie/挑战/票据/原生会话副作用，拒绝查询参数和非GET，严格CSP及禁止嵌入；不得把票据、密钥或工作正文带入确认URL。正式部署使用浏览器信任的DNS/TLS证书。
 
-Worker 的 `GET /internal/preflight` 只接受回环来源、精确内部 Host 和无 query 的 GET，返回非秘密的固定域名/端口/镜像及 Workspace、Docker、容量状态。容量不足只阻断新运行接受，不阻断已接受任务的安全停止。API 只探测固定回环 Worker 18081/Gateway 18082，并用系统 CA 或 HC_ACCESS_CA_FILE 验证实例域 HTTPS；启用 `ip_only` 后，入口探测改为批准 IP 的 `/dsh/<固定探测UUID>/`，验证 TLS、实际工作空间路由及未认证拒绝响应，不再请求域名入口。API 不挂 Docker socket、不读原卷。创建前检查另显示模板运行校验、计算容量和剩余额度，空或不完整 manifest 不能开放创建。计算按当前 MemAvailable 扣除8GiB控制面预留并以4GiB基线规格保守计槽，CPU扣除4核后按每实例2核计槽；初始批准取较小槽数，最多5，仅限制创建并发，不压低系统 CPU/内存额度。新组织使用数据库默认额度，已有保存额度保持不变。预检与Worker启动另按所选规格检查实际空闲CPU/内存，保留相同控制面余量。
+Worker 的 `GET /internal/preflight` 只接受回环来源、精确内部 Host 和无 query 的 GET，返回非秘密的固定域名/端口/镜像及 Workspace、Docker、容量状态。容量不足只阻断新运行接受，不阻断已接受任务的安全停止。API 只探测固定回环 Worker 18081/Gateway 18082，并用系统 CA 或 HC_ACCESS_CA_FILE 验证实例域 HTTPS；启用 `ip_only` 后，入口探测改为批准 IP 的 `/dsh/<固定探测UUID>/`，验证配置的传输协议、工作空间路由及未认证拒绝响应，不再请求域名入口。API 不挂 Docker socket、不读原卷。创建前检查另显示模板运行校验、计算容量和剩余额度，空或不完整 manifest 不能开放创建。计算按当前 MemAvailable 扣除8GiB控制面预留并以4GiB基线规格保守计槽，CPU扣除4核后按每实例2核计槽；初始批准取较小槽数，最多5，仅限制创建并发，不压低系统 CPU/内存额度。新组织使用数据库默认额度，已有保存额度保持不变。预检与Worker启动另按所选规格检查实际空闲CPU/内存，保留相同控制面余量。
 
 ## 3 安装与初始化规格
 

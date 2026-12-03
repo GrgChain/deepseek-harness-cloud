@@ -77,5 +77,11 @@ func (p *OIDCProvider) Exchange(ctx context.Context, code, verifier string) (Ver
 	if err := id.Claims(&claims); err != nil {
 		return VerifiedIdentity{}, ErrUnauthenticated
 	}
-	return VerifiedIdentity{Issuer: id.Issuer, Subject: id.Subject, Nonce: id.Nonce, Generation: claims.Generation, CredentialVersion: claims.CredentialVersion}, nil
+	// After signature, issuer and audience verification, the embedded provider
+	// resolves the subject in the existing local account namespace.
+	issuer := id.Issuer
+	if p.internal != nil {
+		issuer = p.options.Issuer
+	}
+	return VerifiedIdentity{Issuer: issuer, Subject: id.Subject, Nonce: id.Nonce, Generation: claims.Generation, CredentialVersion: claims.CredentialVersion}, nil
 }

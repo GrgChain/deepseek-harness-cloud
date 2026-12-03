@@ -57,6 +57,9 @@ func LoadOptions(path string) (Options, error) {
 	if o.IPOnly && o.IPAccess == nil || o.IPAccess != nil && o.IPAccess.Validate() != nil {
 		return Options{}, ErrConfiguration
 	}
+	if o.IPAccess != nil && o.IPAccess.Scheme == "http" && (!o.IPOnly || o.Environment != "local") {
+		return Options{}, ErrConfiguration
+	}
 	return o, nil
 }
 

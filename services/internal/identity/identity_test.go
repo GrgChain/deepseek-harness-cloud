@@ -85,7 +85,7 @@ func TestHTTPIdentityNeverTrustsUserHeaders(t *testing.T) {
 
 func TestCookiesUseSecureHostBoundary(t *testing.T) {
 	w := httptest.NewRecorder()
-	setCookie(w, SessionCookie, "opaque", 3600)
+	browserCookies{}.setCookie(w, SessionCookie, "opaque", 3600)
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 {
 		t.Fatal("missing cookie")

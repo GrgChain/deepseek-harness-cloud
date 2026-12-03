@@ -8,28 +8,40 @@ import (
 	"time"
 )
 
-type Handler struct{ service Authentication }
+type Handler struct {
+	service Authentication
+	browserCookies
+}
+
+type browserCookies struct{ localHTTP bool }
+
+func (c browserCookies) name(name string) string {
+	if c.localHTTP {
+		return "local_" + strings.TrimPrefix(name, "__Host-")
+	}
+	return name
+}
 
 func NewHandler(service Authentication) *Handler { return &Handler{service: service} }
-func cookieValue(r *http.Request, name string) string {
-	values := r.CookiesNamed(name)
+func (c browserCookies) cookieValue(r *http.Request, name string) string {
+	values := r.CookiesNamed(c.name(name))
 	if len(values) != 1 || len(values[0].Value) > 256 {
 		return ""
 	}
 	return values[0].Value
 }
-func setCookie(w http.ResponseWriter, name, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
+func (c browserCookies) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: c.name(name), Value: value, Path: "/", HttpOnly: true, Secure: !c.localHTTP, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
 func browserNavigation(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-func callbackFailure(w http.ResponseWriter, r *http.Request, err error) {
-	setCookie(w, LoginCookie, "", -1)
+func (h *Handler) callbackFailure(w http.ResponseWriter, r *http.Request, err error) {
+	h.setCookie(w, LoginCookie, "", -1)
 	if browserNavigation(r) && errors.Is(err, ErrUnauthenticated) {
-		setCookie(w, ProviderCookie, "", -1)
+		h.setCookie(w, ProviderCookie, "", -1)
 		w.Header().Del("Content-Type")
 		http.Redirect(w, r, "/auth/login", http.StatusSeeOther)
 		return
@@ -37,7 +49,7 @@ func callbackFailure(w http.ResponseWriter, r *http.Request, err error) {
 	WriteError(w, r, err)
 }
 func (h *Handler) Authenticate(r *http.Request) (Principal, error) {
-	return h.service.Authenticate(r.Context(), cookieValue(r, SessionCookie))
+	return h.service.Authenticate(r.Context(), h.cookieValue(r, SessionCookie))
 }
 
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
@@ -65,28 +77,28 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, r, ErrForbidden)
 			return
 		}
-		result, err := h.service.Login(r.Context(), cookieValue(r, LoginCookie), r.URL.Query().Get("return_to"))
+		result, err := h.service.Login(r.Context(), h.cookieValue(r, LoginCookie), r.URL.Query().Get("return_to"))
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		setCookie(w, LoginCookie, result.BrowserSecret, 300)
+		h.setCookie(w, LoginCookie, result.BrowserSecret, 300)
 		w.Header().Del("Content-Type")
 		http.Redirect(w, r, result.URL, 302)
 	case r.URL.Path == "/auth/callback" && r.Method == http.MethodGet:
 		q := r.URL.Query()
 		state, code, denial := q.Get("state"), q.Get("code"), q.Get("error")
 		if len(q["state"]) != 1 || len(q["code"]) > 1 || len(q["error"]) > 1 || (code == "") == (denial == "") || len(code) > 4096 || len(denial) > 128 {
-			callbackFailure(w, r, ErrUnauthenticated)
+			h.callbackFailure(w, r, ErrUnauthenticated)
 			return
 		}
-		result, err := h.service.Callback(r.Context(), state, cookieValue(r, LoginCookie), code, cookieValue(r, SessionCookie))
+		result, err := h.service.Callback(r.Context(), state, h.cookieValue(r, LoginCookie), code, h.cookieValue(r, SessionCookie))
 		if err != nil {
-			callbackFailure(w, r, err)
+			h.callbackFailure(w, r, err)
 			return
 		}
-		setCookie(w, LoginCookie, "", -1)
-		setCookie(w, SessionCookie, result.SessionSecret, int(time.Until(result.ExpiresAt).Seconds()))
+		h.setCookie(w, LoginCookie, "", -1)
+		h.setCookie(w, SessionCookie, result.SessionSecret, int(time.Until(result.ExpiresAt).Seconds()))
 		w.Header().Del("Content-Type")
 		http.Redirect(w, r, result.ReturnPath, 303)
 	case r.URL.Path == "/v1/me" && r.Method == http.MethodGet:
@@ -106,8 +118,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, r, err)
 			return
 		}
-		setCookie(w, SessionCookie, "", -1)
-		setCookie(w, LoginCookie, "", -1)
+		h.setCookie(w, SessionCookie, "", -1)
+		h.setCookie(w, LoginCookie, "", -1)
 		w.WriteHeader(204)
 	default:
 		w.WriteHeader(405)

@@ -119,7 +119,9 @@ func (s *Service) runProbe(ctx context.Context, org string, lease *probeLease) (
 			return "MODEL_NOT_APPROVED", nil, nil
 		}
 		var budgetErr error
-		reason, models := gatewayProbe(ctx, s.gatewayClient(gateway), lease.model, string(key), func() error { budgetErr = s.reserveProbe(ctx, org, *lease); return budgetErr })
+		probeModel := lease.model
+		probeModel.Endpoint = gateway.ServiceURL()
+		reason, models := gatewayProbe(ctx, s.gatewayClient(gateway), probeModel, string(key), func() error { budgetErr = s.reserveProbe(ctx, org, *lease); return budgetErr })
 		if reason == "" {
 			lease.evidence, _ = json.Marshal(map[string]any{"response_models": models, "streaming": true, "tool_use": true, "manifest_digest": lease.model.Manifest.Digest})
 		}

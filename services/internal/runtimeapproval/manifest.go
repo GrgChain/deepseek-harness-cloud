@@ -24,6 +24,7 @@ const (
 	ExternalModelAdapter   = "platform-messages-v1"
 	StorageAdapter         = "bounded-ext4-v1"
 	NetworkAdapter         = "public-web-v1"
+	TCPNetworkAdapter      = "public-web-v2"
 )
 
 var digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -55,7 +56,7 @@ type Manifest struct {
 }
 
 func (m Manifest) Valid() bool {
-	if m.NetworkAdapter != "" && m.NetworkAdapter != NetworkAdapter {
+	if m.NetworkAdapter != "" && m.NetworkAdapter != NetworkAdapter && m.NetworkAdapter != TCPNetworkAdapter {
 		return false
 	}
 	if m.StorageAdapter != "" && m.StorageAdapter != StorageAdapter {

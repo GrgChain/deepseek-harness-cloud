@@ -23,7 +23,7 @@ import (
 // Add an IP alias without changing the OIDC issuer, identities, runtime
 // authorities, storage manifests, or credentials of existing workspaces.
 func initLocalIPAccess() error {
-	invalid := errors.New("IP access initialization requires HC_PUBLIC_IP, existing local access configuration and its private TLS CA")
+	invalid := errors.New("IP access initialization requires HC_PUBLIC_IP, a valid local access configuration")
 	root, err := filepath.Abs(".local")
 	if err != nil {
 		return invalid
@@ -53,12 +53,35 @@ func initLocalIPAccess() error {
 		}
 		return fallback
 	}
-	directory := filepath.Join(root, "ip-access")
-	opts := &access.IPOptions{Address: ip.String(), PortalPort: port("HC_IP_PORTAL_PORT", 42013),
-		CertificateFile: filepath.Join(directory, "cert.pem"), KeyFile: filepath.Join(directory, "key.pem"), PortalUpstream: "https://127.0.0.1:42013", UpstreamCAFile: filepath.Join(root, "auth/cert.pem")}
-	if opts.Validate() != nil {
+	scheme := os.Getenv("HC_IP_SCHEME")
+	if scheme == "" && o.IPAccess != nil {
+		scheme = o.IPAccess.Scheme
+	}
+	opts := &access.IPOptions{Address: ip.String(), PortalPort: port("HC_IP_PORTAL_PORT", 42013), Scheme: scheme, PortalUpstream: "http://127.0.0.1:42013"}
+	if scheme != "http" {
+		opts.PortalUpstream = "https://127.0.0.1:42013"
+		opts.UpstreamCAFile = filepath.Join(root, "auth/cert.pem")
+		opts.CertificateFile = filepath.Join(root, "ip-access/cert.pem")
+		opts.KeyFile = filepath.Join(root, "ip-access/key.pem")
+	}
+	if opts.Validate() != nil || scheme == "http" && !o.IPOnly {
 		return invalid
 	}
+	if scheme != "http" {
+		if err := issueIPCertificate(root, opts); err != nil {
+			return err
+		}
+	}
+	o.IPAccess = opts
+	raw, err := json.MarshalIndent(o, "", "  ")
+	if err != nil {
+		return invalid
+	}
+	return writeIPFile(path, raw)
+}
+
+func issueIPCertificate(root string, opts *access.IPOptions) error {
+	invalid := errors.New("IP access certificate generation failed")
 	caPEM, err := config.ReadPrivateFile(opts.UpstreamCAFile)
 	if err != nil {
 		return invalid
@@ -92,7 +115,7 @@ func initLocalIPAccess() error {
 	if err != nil {
 		return invalid
 	}
-	leaf := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Harness Cloud IP Access"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0), IPAddresses: []net.IP{ip}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leaf := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Harness Cloud IP Access"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0), IPAddresses: []net.IP{net.ParseIP(opts.Address)}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	if ca.NotAfter.Before(leaf.NotAfter) {
 		leaf.NotAfter = ca.NotAfter
 	}
@@ -105,41 +128,37 @@ func initLocalIPAccess() error {
 		return invalid
 	}
 	defer clear(private)
-	if err = os.MkdirAll(directory, 0700); err != nil {
+	if err = os.MkdirAll(filepath.Dir(opts.KeyFile), 0700); err != nil {
 		return invalid
 	}
-	write := func(path string, raw []byte) error {
-		f, err := os.CreateTemp(filepath.Dir(path), ".ip-access-*")
-		if err != nil {
-			return invalid
-		}
-		defer os.Remove(f.Name())
-		if _, err = f.Write(raw); err != nil {
-			f.Close()
-			return invalid
-		}
-		if err = f.Sync(); err != nil {
-			f.Close()
-			return invalid
-		}
-		if err = f.Close(); err != nil {
-			return invalid
-		}
-		if err = os.Rename(f.Name(), path); err != nil {
-			return invalid
-		}
-		return nil
-	}
-	if err = write(opts.CertificateFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert})); err != nil {
+	if err = writeIPFile(opts.CertificateFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert})); err != nil {
 		return err
 	}
-	if err = write(opts.KeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})); err != nil {
+	if err = writeIPFile(opts.KeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})); err != nil {
 		return err
 	}
-	o.IPAccess = opts
-	raw, err := json.MarshalIndent(o, "", "  ")
+	return nil
+}
+
+func writeIPFile(path string, raw []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".ip-access-*")
 	if err != nil {
-		return invalid
+		return err
 	}
-	return write(path, raw)
+	defer os.Remove(f.Name())
+	if _, err = f.Write(raw); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	return nil
 }

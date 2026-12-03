@@ -7,7 +7,7 @@ const ipAddress = access?.ip_access?.address;
 const baseURL =
   process.env.HC_TEST_PORTAL_URL ??
   (access?.ip_only
-    ? `https://${ipAddress.includes(':') ? `[${ipAddress}]` : ipAddress}:${access.ip_access.portal_port}`
+    ? `${access.ip_access.scheme ?? 'https'}://${ipAddress.includes(':') ? `[${ipAddress}]` : ipAddress}:${access.ip_access.portal_port}`
     : access
       ? 'https://portal.harness.localhost:42013'
       : existsSync('../.local/auth/cert.pem')

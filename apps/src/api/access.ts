@@ -22,7 +22,7 @@ function validateIPInstance(instance: Instance, portalOrigin: string) {
   const portal = new URL(portalOrigin);
   if (
     !uuid.test(instance.id) ||
-    portal.protocol !== 'https:' ||
+    (portal.protocol !== 'https:' && portal.protocol !== 'http:') ||
     portal.origin !== portalOrigin ||
     !isIPPortal(portalOrigin) ||
     typeof instance.access_host !== 'string' ||
@@ -55,7 +55,7 @@ class WorkspaceConnectionError extends Error {}
 export class AccessClient {
   private readonly endpoints = new Map<string, { origin: string; canonicalOrigin: string }>();
   constructor(private readonly fetcher: typeof fetch = (...args) => fetch(...args)) {}
-  private async response<T>(path: string, init: RequestInit): Promise<T> {
+  private async response<T>(path: string, init: RequestInit) {
     const response = await this.fetcher(path, {
       ...init,
       cache: 'no-store',
@@ -69,7 +69,11 @@ export class AccessClient {
         typeof problem.code === 'string' ? problem.code : 'DEPENDENCY_UNAVAILABLE',
       );
     }
-    return response.json() as Promise<T>;
+    // HTTP dates have one-second precision. Use the end of the reported second so
+    // a full-lifetime ticket is valid even when it was issued just before the next second.
+    const date = Date.parse(response.headers.get('Date') ?? '');
+    const serverTime = Number.isFinite(date) ? date + 999 : Date.now();
+    return { data: (await response.json()) as T, serverTime };
   }
   async workspaceEndpoint(user: CurrentUser, instance: Instance, portalOrigin: string) {
     if (!isIPPortal(portalOrigin)) {
@@ -80,7 +84,7 @@ export class AccessClient {
     const cacheKey = `${portalOrigin}/${instance.id}/${instance.access_host}`;
     const cached = this.endpoints.get(cacheKey);
     if (cached) return cached;
-    const endpoint = await this.response<{
+    const { data: endpoint } = await this.response<{
       canonical_origin: string;
       ip_origin?: string;
       ip_base_path?: string;
@@ -99,7 +103,6 @@ export class AccessClient {
       canonical.protocol !== 'https:' ||
       canonical.hostname !== instance.access_host ||
       ip.origin !== endpoint.ip_origin ||
-      ip.protocol !== 'https:' ||
       ip.hostname !== portal.hostname ||
       ip.origin !== portal.origin ||
       endpoint.ip_base_path !== `/dsh/${instance.id}`
@@ -114,10 +117,16 @@ export class AccessClient {
       throw new Error('该工作空间暂不可进入，请刷新实例状态');
     const { origin, canonicalOrigin } = await this.workspaceEndpoint(user, instance, portalOrigin);
     let challenge: Challenge;
+    let challengeTime: number;
     try {
-      challenge = await this.response<Challenge>(origin + '/__dsh/challenge', {
+      const response = await this.response<Challenge>(origin + '/__dsh/challenge', {
         credentials: 'include',
+        ...(portalOrigin.startsWith('http://')
+          ? { headers: { 'X-HC-Workspace-Challenge': '1' } }
+          : {}),
       });
+      challenge = response.data;
+      challengeTime = response.serverTime;
     } catch (error) {
       // Browser fetch cannot distinguish TLS trust, DNS, CORS and network failures.
       // Only instance-site transport failures need the top-level connection recovery.
@@ -131,24 +140,27 @@ export class AccessClient {
     if (
       !uuid.test(challenge.challenge_id) ||
       !Number.isFinite(Date.parse(challenge.expires_at)) ||
-      Date.parse(challenge.expires_at) <= Date.now() + 5000 ||
-      Date.parse(challenge.expires_at) > Date.now() + 65_000
+      Date.parse(challenge.expires_at) <= challengeTime + 5000 ||
+      Date.parse(challenge.expires_at) > challengeTime + 65_000
     )
       throw new Error('访问挑战已失效，请重新进入');
-    const handoff = await this.response<Handoff>(`/v1/instances/${instance.id}:access`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': user.csrf_token },
-      body: JSON.stringify({ challenge_id: challenge.challenge_id }),
-    });
+    const { data: handoff, serverTime: handoffTime } = await this.response<Handoff>(
+      `/v1/instances/${instance.id}:access`,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': user.csrf_token },
+        body: JSON.stringify({ challenge_id: challenge.challenge_id }),
+      },
+    );
     if (
       handoff.handoff_url !== canonicalOrigin + '/__dsh/handoff' ||
       handoff.challenge_id !== challenge.challenge_id ||
       !/^[A-Za-z0-9_-]{43}$/.test(handoff.ticket) ||
       !Number.isFinite(Date.parse(handoff.expires_at)) ||
-      Date.parse(handoff.expires_at) <= Date.now() ||
+      Date.parse(handoff.expires_at) <= handoffTime ||
       Date.parse(handoff.expires_at) >
-        Math.min(Date.parse(challenge.expires_at), Date.now() + 45_000)
+        Math.min(Date.parse(challenge.expires_at), handoffTime + 45_000)
     )
       throw new Error('访问交接响应无效，请重新进入');
     return { ...handoff, handoff_url: origin + '/__dsh/handoff' };
@@ -188,7 +200,7 @@ export class AccessClient {
         await new Promise((resolve) => setTimeout(resolve, Math.min(delay, deadline - Date.now())));
       if (cancelled()) throw new Error('工作空间连接已取消');
       if (Date.now() >= deadline) throw new Error('工作空间仍未就绪，请稍后重试或查看运行检查');
-      const refreshed = await this.response<Instance>(`/v1/instances/${instance.id}`, {
+      const { data: refreshed } = await this.response<Instance>(`/v1/instances/${instance.id}`, {
         credentials: 'same-origin',
       });
       if (

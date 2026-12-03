@@ -19,7 +19,7 @@ test('IP login, management, workspace frames and logout work without browser dom
   );
   test.setTimeout(90_000);
   const portal = new URL(baseURL!);
-  expect(portal.protocol).toBe('https:');
+  expect(['http:', 'https:']).toContain(portal.protocol);
   expect(portal.hostname).toMatch(/^(?:\d+\.\d+\.\d+\.\d+|\[.+\])$/);
   const id = process.env.HC_ENTRY_INSTANCE_ID!;
   const domainRequests: string[] = [];
@@ -99,7 +99,7 @@ test('IP login, management, workspace frames and logout work without browser dom
   let frames = 0;
   let closed = false;
   popup.on('websocket', (socket) => {
-    expect(new URL(socket.url()).origin).toBe(portal.origin.replace('https:', 'wss:'));
+    expect(new URL(socket.url()).origin).toBe(portal.origin.replace(/^http/, 'ws'));
     expect(new URL(socket.url()).pathname).toBe(discovered.ip_base_path + '/api/remote.mux');
     socket.on('framereceived', () => frames++);
     socket.on('close', () => {
@@ -110,14 +110,17 @@ test('IP login, management, workspace frames and logout work without browser dom
   await expect(popup.locator('#root')).not.toBeEmpty({ timeout: 20_000 });
   await expect.poll(() => frames, { timeout: 20_000 }).toBeGreaterThan(0);
   expect(await popup.evaluate(() => window.opener === null)).toBe(true);
-  expect(await popup.evaluate(() => document.cookie.includes('__Host-hc_session'))).toBe(false);
+  expect(await popup.evaluate(() => document.cookie.includes('hc_session='))).toBe(false);
   const cookies = await context.cookies(workspace + '/');
   expect(
     cookies.some(
       (cookie) =>
-        cookie.name === '__Secure-hc_access_' + id.replaceAll('-', '') &&
+        cookie.name ===
+          (portal.protocol === 'http:' ? 'local_' : '__Secure-') +
+            'hc_access_' +
+            id.replaceAll('-', '') &&
         cookie.httpOnly &&
-        cookie.secure &&
+        cookie.secure === (portal.protocol === 'https:') &&
         cookie.sameSite === 'Strict' &&
         cookie.path === discovered.ip_base_path + '/',
     ),

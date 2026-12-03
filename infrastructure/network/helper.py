@@ -27,7 +27,7 @@ PRIVATE = [
     "224.0.0.0/4",
     "240.0.0.0/4",
 ]
-PUBLIC_WEB_PORTS = "80,443"
+PUBLIC_WEB_PORTS = ("80", "443")
 
 
 def parse(data):
@@ -131,9 +131,10 @@ def rules(config):
             + [["-d", network, "-j", "DROP"] for network in PRIVATE]
             + dns
             + [
-                ["-p", "tcp", "-m", "multiport", "--dports", PUBLIC_WEB_PORTS, "-j", "RETURN"],
-                ["-j", "DROP"],
+                ["-p", "tcp", "-m", "tcp", "--dport", port, "-j", "RETURN"]
+                for port in PUBLIC_WEB_PORTS
             ]
+            + [["-j", "DROP"]]
         )
         inbound = [established] + approved + [["-j", "DROP"]]
     return [

@@ -13,10 +13,19 @@ import (
 )
 
 type Options struct {
+	// LocalHTTPOrigin is the validated LAN browser origin. The issuer remains the identity key.
+	LocalHTTPOrigin                                                               string
 	PublicURL, Issuer, ClientID, ClientSecret, OrganizationID, Environment, KeyID string
 	KeyringFile, SigningKeyFile                                                   string
 	Key                                                                           []byte
 	HTTPClient                                                                    *http.Client
+}
+
+func (o *Options) BrowserOrigin() string {
+	if o.LocalHTTPOrigin != "" {
+		return o.LocalHTTPOrigin
+	}
+	return o.PublicURL
 }
 
 func LoadOptions(getenv func(string) string) (*Options, error) {

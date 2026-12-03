@@ -1,3 +1,4 @@
+import http from 'node:http';
 import https from 'node:https';
 import tls from 'node:tls';
 import dns from 'node:dns';
@@ -46,7 +47,8 @@ export async function apply(ctx) {
   );
   if (config.schema_version !== 2 || config.provider !== 'platform-models')
     throw new Error('External model configuration unavailable');
-  const agent = new https.Agent({
+  const transport = new URL(config.endpoint).protocol === 'http:' ? http : https;
+  const agent = new transport.Agent({
     keepAlive: false,
     maxSockets: 2,
     minVersion: 'TLSv1.2',
@@ -77,7 +79,7 @@ export async function apply(ctx) {
     let request, response;
     try {
       response = await new Promise((resolve, reject) => {
-        request = https.get(
+        request = transport.get(
           new URL('/v1/models?scope=provider-account', config.endpoint),
           {
             agent,
@@ -164,7 +166,7 @@ export async function apply(ctx) {
           AbortSignal.timeout(120000),
         ]);
         response = await new Promise((resolve, reject) => {
-          request = https.request(
+          request = transport.request(
             new URL('/v1/messages?scope=provider-account', config.endpoint),
             {
               method: 'POST',

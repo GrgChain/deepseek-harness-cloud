@@ -171,6 +171,8 @@ func manifestFromFacts(c Contract, sources map[string][]byte, image ImageFacts) 
 	}
 	if bytes.Contains(sources["network-helper.py"], []byte(`PUBLIC_WEB_PORTS = "80,443"`)) {
 		m.NetworkAdapter = NetworkAdapter
+	} else if bytes.Contains(sources["network-helper.py"], []byte(`PUBLIC_WEB_PORTS = ("80", "443")`)) {
+		m.NetworkAdapter = TCPNetworkAdapter
 	}
 	if !m.Valid() {
 		return invalid()

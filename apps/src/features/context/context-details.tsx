@@ -1,3 +1,4 @@
+import { randomUUID } from '../../shared/utils/random-uuid';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Drawer, Spin, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -33,7 +34,7 @@ import { extractDocumentText } from './document-import';
 import { type ContentView } from './knowledge-content';
 import { WorkDataPicker } from './work-data-picker';
 
-export const key = () => crypto.randomUUID();
+export const key = () => randomUUID();
 
 export function ContextDetails({
   user,

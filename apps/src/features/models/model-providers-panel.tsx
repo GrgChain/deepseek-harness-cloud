@@ -26,11 +26,10 @@ function modelStatus(model: ProviderAccountModel) {
   if (model.validation?.status === 'UNHEALTHY') return '校验失败';
   if (isPersonalModelUsable(model)) return '可用';
   if (model.sync_status === 'UNCERTAIN') return '等待同步确认';
-  return model.gateway_check?.status === 'HEALTHY'
-    ? model.validation?.checked_at
-      ? '待校验'
-      : '等待自动校验'
-    : '等待网关核对';
+  if (model.gateway_check?.status !== 'HEALTHY') return '等待网关核对';
+  if (!model.validation?.checked_at) return '等待自动校验';
+  if (model.validation.status === 'UNKNOWN' && model.validation.expires_at) return '需重新校验';
+  return '待校验';
 }
 function validationFailure(model: ProviderAccountModel) {
   if (model.validation?.status !== 'UNHEALTHY') return undefined;

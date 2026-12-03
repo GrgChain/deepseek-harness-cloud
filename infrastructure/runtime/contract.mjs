@@ -46,8 +46,19 @@ export function validateConfiguration(value) {
     throw new Error('Invalid model configuration');
   for (const key of ['public_url', 'endpoint']) {
     const url = new URL(value[key]);
+    const localGateway =
+      key === 'endpoint' &&
+      value.schema_version === 2 &&
+      url.protocol === 'http:' &&
+      url.port !== '' &&
+      isIP(url.hostname) === 4 &&
+      /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(url.hostname) &&
+      value.approved_ips?.length === 1 &&
+      value.approved_ips[0] === url.hostname &&
+      value.approved_networks?.length === 1 &&
+      value.approved_networks[0] === url.hostname + '/32';
     if (
-      url.protocol !== 'https:' ||
+      (url.protocol !== 'https:' && !localGateway) ||
       !url.hostname ||
       url.username ||
       url.password ||

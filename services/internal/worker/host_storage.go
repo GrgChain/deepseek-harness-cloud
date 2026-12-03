@@ -7,9 +7,11 @@ import (
 	"github.com/jonluo94/deepseek-harness-cloud/services/internal/config"
 	"github.com/jonluo94/deepseek-harness-cloud/services/internal/runtimeapproval"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -156,7 +158,12 @@ func (h *LocalHost) network(ctx context.Context, id, action string) error {
 		}
 		if runtime.SchemaVersion == 2 {
 			endpoint, parseErr := url.Parse(runtime.Endpoint)
-			if parseErr != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.Path != "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			if parseErr != nil {
+				return ErrHostIdentity
+			}
+			addr, _ := netip.ParseAddr(endpoint.Hostname())
+			localHTTP := endpoint.Scheme == "http" && endpoint.Port() != "" && addr.Is4() && addr.IsPrivate() && slices.Contains(runtime.ApprovedNetworks, addr.String()+"/32")
+			if (endpoint.Scheme != "https" && !localHTTP) || endpoint.Hostname() == "" || endpoint.Path != "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
 				slog.Warn("Worker network cleanup rejected runtime endpoint", "instance_id", id, "phase", "runtime_endpoint")
 				return ErrHostIdentity
 			}

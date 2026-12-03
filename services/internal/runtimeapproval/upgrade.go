@@ -105,7 +105,10 @@ func compatibleRuntime(source, target Manifest) bool {
 	if (source.ExternalModels == "" && target.ExternalModels == ExternalModelAdapter) || (source.ExternalModels == ExternalModelAdapter && target.ExternalModels == "") {
 		compatible.ExternalModels, compatible.NetworkImage = target.ExternalModels, target.NetworkImage
 	}
-	if (source.NetworkAdapter == "" && target.NetworkAdapter == NetworkAdapter) || (source.NetworkAdapter == NetworkAdapter && target.NetworkAdapter == "") {
+	// Both web adapters admit the same ports; v2 uses two TCP matches on hosts without xt_multiport.
+	if source.NetworkAdapter != target.NetworkAdapter &&
+		(source.NetworkAdapter == "" || source.NetworkAdapter == NetworkAdapter || source.NetworkAdapter == TCPNetworkAdapter) &&
+		(target.NetworkAdapter == "" || target.NetworkAdapter == NetworkAdapter || target.NetworkAdapter == TCPNetworkAdapter) {
 		compatible.NetworkAdapter, compatible.NetworkImage = target.NetworkAdapter, target.NetworkImage
 	}
 	return reflect.DeepEqual(compatible, target)

@@ -77,4 +77,18 @@ func TestIPAccessInitializationPreservesExistingDeploymentAndIdentities(t *testi
 			}
 		}
 	}
+	for _, scheme := range []string{"http", ""} {
+		t.Setenv("HC_IP_SCHEME", scheme)
+		if err := initLocalIPAccess(); err != nil {
+			t.Fatal(err)
+		}
+		options, err := access.LoadOptions(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ip := options.IPAccess
+		if ip.Origin(ip.PortalPort) != "http://192.168.1.20:42013" || ip.PortalUpstream != "http://127.0.0.1:42013" || ip.KeyFile != "" || ip.CertificateFile != "" {
+			t.Fatal("HTTP configuration should persist across initialization without TLS files")
+		}
+	}
 }

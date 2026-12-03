@@ -171,7 +171,7 @@ func (s *Service) SaveModel(ctx context.Context, p identity.Principal, input Mod
 		}
 		check, cancel := context.WithTimeout(ctx, 5*time.Second)
 		gateway, _ := s.policy.Gateway(input.Endpoint)
-		reason := checkRestrictedKey(check, gateway.HTTPClient(), input.Endpoint, *input.APIKey)
+		reason := checkRestrictedKey(check, gateway.HTTPClient(), gateway.ServiceURL(), *input.APIKey)
 		cancel()
 		if reason != "" {
 			return Model{}, webapi.Fail(422, reason, "需要无网关管理权限的受限虚拟密钥，且网关须支持权限确认")
