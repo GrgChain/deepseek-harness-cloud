@@ -601,7 +601,8 @@ export function ProviderAccountEditor({
         </div>
         {(!account || rotation || selected.some((id) => !existing.has(id))) && (
           <p className="provider-sync-result">
-            保存后自动校验新增或变更的模型，已通过的模型会定期复检，可能产生少量模型用量。
+            新增模型或更换密钥后，后台会自动校验一次。校验结果有效期为 5
+            分钟，到期后可手动重新校验。每次校验可能产生少量模型用量。
           </p>
         )}
         {save.isError && (
