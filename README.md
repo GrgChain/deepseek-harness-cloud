@@ -94,12 +94,12 @@ make run-auth
 make portal
 ```
 
-打开 **[控制台登录](https://127.0.0.1:42013/login)**，使用下列本地账号，密码从对应文件读取：
+首次按上述步骤启动后，在部署主机打开[本机控制台](https://127.0.0.1:42013/login)。从其他电脑登录时，使用部署主机的[局域网 IP 入口](#通过局域网-ip-访问)。初始账号和密码文件位于部署主机上。
 
-| 角色   | 账号                   | 密码文件                      |
-| ------ | ---------------------- | ----------------------------- |
+| 角色   | 账号                             | 初始密码文件                  |
+| ------ | -------------------------------- | ----------------------------- |
 | 管理员 | `admin` 或 `admin@harness.local` | `.local/auth/admin-password`  |
-| 成员   | `member@harness.local` | `.local/auth/member-password` |
+| 成员   | `member@harness.local`           | `.local/auth/member-password` |
 
 API 默认地址为 `http://127.0.0.1:18080`，提供 `/livez` 和 `/readyz` 健康检查。以上步骤启动控制台所需的基础服务；Worker、访问网关和模型网关需另行配置与启动。
 
@@ -111,13 +111,17 @@ API 默认地址为 `http://127.0.0.1:18080`，提供 `/livez` 和 `/readyz` 健
 
 ### 通过局域网 IP 访问
 
-按部署指南初始化工作空间访问配置后，将下面的示例 IP 替换为部署主机实际可监听的局域网 IP，在仓库根目录执行：
+首次配置访问网关时，先按部署指南准备 Worker 配置，并在创建第一个实例前执行 `make access-init`。已有 `.local/access-config.json` 的本地部署可直接配置 IP 入口。以下示例使用部署主机的局域网地址 `192.168.20.171`，在其他部署上请替换为该主机的实际私网 IP。
 
 ```bash
-HC_IP_SCHEME=http HC_IP_ONLY=true HC_PUBLIC_IP=192.168.1.100 make ip-access-init
+HC_IP_SCHEME=http HC_IP_ONLY=true HC_PUBLIC_IP=192.168.20.171 make ip-access-init
 ```
 
-重启 API、控制台和访问网关后，通过 `http://192.168.1.100:42013/login` 登录。控制台、OIDC 和工作空间共用这个 IP 和端口，工作空间位于 `/dsh/<实例UUID>/`，实时连接使用 `ws://`。本地 HTTP 模式会在局域网内明文传输密码和会话 Cookie。可用 `HC_IP_PORTAL_PORT` 指定端口，或用 `HC_IP_SCHEME=https` 配置 TLS。第三方 OAuth 服务需要登记对应的回调地址。详见[部署运维](docs/deployment.md)。
+1. 重新启动 API、控制台和访问网关，分别在三个终端运行 `make run-auth`、`make portal` 和 `make run-gateway`。
+2. 在同一局域网的另一台电脑打开 `http://192.168.20.171:42013/login`。管理员可输入 `admin` 和当前密码登录。
+3. 在控制台打开运行中的实例，点击“进入工作空间”。浏览器会通过同一个 IP 和端口打开 `/dsh/<实例UUID>/` 并建立 WebSocket 连接。
+
+本地 HTTP 模式会在局域网内明文传输密码和会话 Cookie。可用 `HC_IP_PORTAL_PORT` 指定端口，或用 `HC_IP_SCHEME=https` 配置 TLS。第三方 OAuth 服务需要登记对应的回调地址。详见[部署运维](docs/deployment.md)。
 
 ### 常用命令
 
@@ -146,22 +150,6 @@ make build
 `make test` 包含 Python、Go（含竞态检查）、前端、Node 及原生插件测试；缺少外部环境的测试会按条件跳过，完整集成验收需另行执行。
 
 `make format`、`make format-check`、`make check` 和 `make ci` 已恢复可用（由根目录 `.prettierrc.json`、`.prettierignore` 与 `pyproject.toml` 统一管理格式与 Ruff 规则）。详情见[工程检查现状](docs/testing.md#工程检查现状)。
-
-### 常见问题
-
-<details>
-<summary>浏览器提示证书不受信任</summary>
-
-本地控制台和工作空间入口使用开发证书。将部署主机上的 `.local/auth/cert.pem` 开发 CA 加入浏览器所在机器的信任库，使用已配置的 IP 入口访问。证书与访问入口配置见[部署运维](docs/deployment.md)。
-
-</details>
-
-<details>
-<summary>服务健康检查正常，但启动后暂时无法登录或创建实例</summary>
-
-API / Gateway 不设置启动冷却窗口。持续失败时参照[部署运维](docs/deployment.md)检查依赖与日志。
-
-</details>
 
 ## 工程结构
 

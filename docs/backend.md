@@ -371,7 +371,7 @@ API普通请求及写响应使用10秒预算，模型校验35秒；Gateway握手
 
 settings.Service处理批准目录、本人连接与默认项，owner_id取可信会话。保存事务加密真实Key、冻结目录版本并写model_sync_operations及审计，不执行外部请求。ModelSync由Worker可选model_control_key_file启用，领取持久租约后先持久化随机虚拟密钥，再按稳定远端ID查询/创建模型及Key；管理调用有40秒总期限，未知结果保留UNCERTAIN，30秒后查询恢复，持续按30秒间隔查询恢复，尝试计数在100封顶但不会放弃未知结果或远端撤销。默认每5秒扫描、每批最多10项，跨进程用租约和版本围栏防重复发布。
 
-后台使用固定/v2/model/info（按modelId查询、size=2）、/model/new、/model/delete及/key/info、/key/generate、/key/delete；查询Key只传摘要，响应体不进入日志或用户API。虚拟Key限制为该版本唯一模型及/v1/messages、/v1/models。同步成功生成UNVALIDATED，主动两轮Messages流式工具校验成功才生成VALID；个人模型当前版本同步后自动首检，完成后的自动复检仅针对仍被默认/实例引用的版本。创建/显式应用、Worker检查点和Gateway按Owner及hc_model_available再次授权。实际网关与提供商仍须完成真实验收。
+后台使用固定/v2/model/info（按modelId查询、size=2）、/model/new、/model/delete及/key/info、/key/generate、/key/delete；查询Key只传摘要，响应体不进入日志或用户API。虚拟Key限制为该版本唯一模型及/v1/messages、/v1/models。同步成功生成UNVALIDATED，主动两轮Messages流式工具校验成功才生成VALID；个人模型当前版本同步后自动首检。结果有效期为 5 分钟，到期后由用户按需重新校验。后台继续只读核对路由和虚拟密钥。创建/显式应用、Worker检查点和Gateway按Owner及hc_model_available再次授权。实际网关与提供商仍须完成真实验收。
 
 同步核对绑定远端ID、唯一别名、上游模型、精确api_base、max_retries=0和冻结的全部提供商参数（含嵌套extra_body/思考模式）。注册成功后读回，并在虚拟Key签发后、发布UNVALIDATED前再次核对。冻结参数必须完全一致，不接受额外默认值或代理选项；差异保持UNCERTAIN并报告MODEL_ROUTE_DRIFT。已存在路由不重复注册；管理员核对恢复批准配置后，原任务可继续。模型管理读回不返回真实Key，参数核对不证明远端Key内容，也不替代真实模型校验。SYNCED后由独立后台任务持续核对。
 
